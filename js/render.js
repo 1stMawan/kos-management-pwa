@@ -374,7 +374,7 @@ export function renderOverlay(overlayEl, state) {
             <input name="paymentRef" value="${escapeHtml(m.paymentRef || '')}" placeholder="#TRX-88412" class="${inputCls} font-mono" /></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti transfer</span>
             ${preview}
-            <input type="file" accept="image/*" capture="environment" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
+            <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
           <button type="button" data-action="confirm-mark-paid" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan & tandai lunas</button>
         </form>
       </div></div>`;
@@ -399,7 +399,7 @@ export function renderOverlay(overlayEl, state) {
             <input name="paymentRef" value="${escapeHtml(m.paymentRef || '')}" placeholder="#TRX-88412" class="${inputCls} font-mono" /></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti</span>
             ${preview}
-            <input type="file" accept="image/*" capture="environment" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
+            <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
           <button type="button" data-action="confirm-attach-proof" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan</button>
         </form>
       </div></div>`;
@@ -422,6 +422,5 @@ export function renderOverlay(overlayEl, state) {
         ${img ? `<img src="${img}" class="mt-sm rounded-sm max-h-64 w-full object-contain bg-surface" alt="Bukti transfer" />` : ''}
       </div></div></div>`;
   }
-  if (state.toast) html += `<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-lg py-md rounded-full bg-surface-container-high border border-primary font-body text-body-sm" style="bottom: calc(1.5rem + env(safe-area-inset-bottom))">${escapeHtml(state.toast)}</div>`;
   overlayEl.innerHTML = html;
 }

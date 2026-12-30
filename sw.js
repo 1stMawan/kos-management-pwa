@@ -1,4 +1,4 @@
-const CACHE = 'kosku-cache-v13';
+const CACHE = 'kosku-cache-v15';
 
 // Relative paths so the app works under a subpath (e.g. GitHub Pages /repo/).
 const PRECACHE = [
@@ -44,18 +44,39 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  const sameOrigin = url.origin === self.location.origin;
+
+  if (sameOrigin) {
+    // Network-first: code updates land on the next open; cache is the offline fallback.
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cross-origin (Tailwind CDN, Google Fonts): cache-first.
   event.respondWith(
     caches.match(request).then((cached) => {
-      const network = fetch(request)
+      if (cached) return cached;
+      return fetch(request)
         .then((response) => {
-          if (response.ok && (request.url.startsWith(self.location.origin) || request.url.includes('cdn.tailwindcss') || request.url.includes('fonts.googleapis') || request.url.includes('fonts.gstatic'))) {
+          if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(request, copy));
           }
           return response;
         })
         .catch(() => cached);
-      return cached || network;
     })
   );
 });

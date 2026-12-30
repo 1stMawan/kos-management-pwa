@@ -73,16 +73,17 @@ function navigate(hash) {
 
 let toastTimer = null;
 
-/** Show a toast and auto-dismiss it (re-renders the overlay when it expires). */
+/** Show a toast and auto-dismiss it. Uses its own element so open sheets are never re-rendered. */
 function showToast(message, duration = 2400) {
-  state.toast = message;
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('hidden');
   if (toastTimer) clearTimeout(toastTimer);
-  renderOverlay(overlayEl, state);
-  refreshTailwindStyles();
   toastTimer = setTimeout(() => {
     toastTimer = null;
-    state.toast = null;
-    renderOverlay(overlayEl, state);
+    el.classList.add('hidden');
+    el.textContent = '';
   }, duration);
 }
 
@@ -231,6 +232,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-attach-proof') {
+    if (event.target !== el) return;
     state.attachProof = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
@@ -263,6 +265,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-mark-paid') {
+    if (event.target !== el) return;
     state.markPaid = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
@@ -299,12 +302,14 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-wa') {
+    if (event.target !== el) return;
     state.wa = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
     return;
   }
   if (action === 'close-proof') {
+    if (event.target !== el) return;
     state.proof = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
