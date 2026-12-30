@@ -161,6 +161,9 @@ async function handleClick(event) {
   if (!el) return;
   const action = el.dataset.action;
   const code = el.dataset.code;
+  // Backdrop closes only when the tap is on the backdrop itself; taps on the sheet
+  // (including its close button, whose icon is a child element) must still work.
+  if (action.startsWith('close-') && el.dataset.backdrop === '1' && event.target !== el) return;
 
   if (action === 'set-filter') {
     state.filter = el.dataset.filter;
@@ -232,7 +235,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-attach-proof') {
-    if (event.target !== el) return;
+
     state.attachProof = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
@@ -265,7 +268,7 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-mark-paid') {
-    if (event.target !== el) return;
+
     state.markPaid = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
@@ -302,14 +305,14 @@ async function handleClick(event) {
     return;
   }
   if (action === 'close-wa') {
-    if (event.target !== el) return;
+
     state.wa = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();
     return;
   }
   if (action === 'close-proof') {
-    if (event.target !== el) return;
+
     state.proof = null;
     renderOverlay(overlayEl, state);
     refreshTailwindStyles();

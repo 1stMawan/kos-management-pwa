@@ -362,7 +362,7 @@ export function renderOverlay(overlayEl, state) {
     const preview = m.preview
       ? `<img src="${m.preview}" alt="Pratinjau bukti" class="w-full max-h-40 object-cover rounded-sm border border-outline-variant" />`
       : `<p class="font-body text-body-sm text-on-surface-variant">Opsional — ambil screenshot transfer dari galeri.</p>`;
-    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-action="close-mark-paid">
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-mark-paid">
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
         <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Tandai lunas</h2><button type="button" data-action="close-mark-paid" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
@@ -387,7 +387,7 @@ export function renderOverlay(overlayEl, state) {
     const preview = m.preview
       ? `<img src="${m.preview}" alt="Pratinjau bukti" class="w-full max-h-40 object-cover rounded-sm border border-outline-variant" />`
       : `<p class="font-body text-body-sm text-on-surface-variant">Tambah atau ganti foto bukti dari galeri.</p>`;
-    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-action="close-attach-proof">
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-attach-proof">
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
         <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Simpan bukti</h2><button type="button" data-action="close-attach-proof" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
@@ -406,12 +406,12 @@ export function renderOverlay(overlayEl, state) {
   }
   if (state.wa) {
     const { message, phone } = state.wa;
-    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-action="close-wa"><div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()"><div class="flex justify-between"><h2 class="font-headline text-headline-md">Kirim Pengingat WA</h2><button type="button" data-action="close-wa"><span class="material-symbols-outlined">close</span></button></div><p class="p-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md">${escapeHtml(message)}</p><a href="https://wa.me/${phone}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener" class="w-full py-md rounded bg-primary text-on-primary text-center font-label text-label-lg">Buka WhatsApp & Kirim</a></div></div>`;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-wa"><div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()"><div class="flex justify-between"><h2 class="font-headline text-headline-md">Kirim Pengingat WA</h2><button type="button" data-action="close-wa"><span class="material-symbols-outlined">close</span></button></div><p class="p-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md">${escapeHtml(message)}</p><a href="https://wa.me/${phone}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener" class="w-full py-md rounded bg-primary text-on-primary text-center font-label text-label-lg">Buka WhatsApp & Kirim</a></div></div>`;
   }
   if (state.proof) {
     const p = state.proof;
     const img = p.proofImage || p.proofThumb;
-    html += `<div class="fixed inset-0 z-30 flex items-end bg-scrim/70 p-page-margin safe-bottom" data-action="close-proof"><div class="w-full max-w-md rounded-xl bg-surface-container-high p-lg border border-outline-variant flex flex-col gap-md" onclick="event.stopPropagation()">
+    html += `<div class="fixed inset-0 z-30 flex items-end bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-proof"><div class="w-full max-w-md rounded-xl bg-surface-container-high p-lg border border-outline-variant flex flex-col gap-md" onclick="event.stopPropagation()">
       <div class="flex justify-between"><h2 class="font-headline text-headline-md">Bukti transfer</h2><button type="button" data-action="close-proof"><span class="material-symbols-outlined">close</span></button></div>
       <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-sm">
         <div class="flex justify-between"><span class="font-mono text-mono-md text-primary">${escapeHtml(p.roomCode)}</span><span class="px-sm py-xs rounded-full bg-surface-container-high text-primary font-label text-label-sm">Terverifikasi</span></div>
