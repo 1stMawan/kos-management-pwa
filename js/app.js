@@ -1,0 +1,414 @@
+import {
+  ensureSeeded,
+  ensureBillsForCurrentPeriod,
+  completeSetupWizard,
+} from './seed.js';
+import {
+  getMeta,
+  getRoom,
+  getBill,
+  putRoom,
+  putBill,
+  exportSnapshot,
+  importSnapshot,
+  clearAllData,
+  deleteBillsForRoom,
+} from './db.js';
+import {
+  billId,
+  dueDateForPeriod,
+  periodKey,
+  escapeHtml,
+  formatPaidDateTime,
+  paymentLabel,
+  parsePeriod,
+} from './utils.js';
+import {
+  openMarkPaidSheet,
+  completeMarkPaid,
+  undoMarkPaid,
+  buildWaReminder,
+  openAttachProofSheet,
+  saveAttachedProof,
+} from './actions.js';
+import { prepareProofImages } from './media.js';
+import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
+import {
+  renderDashboard,
+  renderHistory,
+  renderDetail,
+  renderEdit,
+  renderKelola,
+  renderOverlay,
+} from './render.js';
+import { renderSetup } from './render-setup.js';
+
+const appEl = document.getElementById('app');
+const overlayEl = document.getElementById('overlay');
+
+const state = {
+  filter: 'all',
+  historyPeriod: null,
+  wa: null,
+  markPaid: null,
+  attachProof: null,
+  proof: null,
+  toast: null,
+};
+
+function parseRoute() {
+  const parts = location.hash.replace(/^#/, '').split('/').filter(Boolean);
+  if (!parts.length) return { name: 'dashboard' };
+  if (parts[0] === 'setup') return { name: 'setup' };
+  if (parts[0] === 'riwayat') return { name: 'riwayat' };
+  if (parts[0] === 'kelola') return { name: 'kelola' };
+  if (parts[0] === 'kamar' && parts[2] === 'edit') return { name: 'edit', code: parts[1] };
+  if (parts[0] === 'kamar' && parts[1]) return { name: 'detail', code: parts[1] };
+  return { name: 'dashboard' };
+}
+
+function navigate(hash) {
+  location.hash = hash;
+}
+
+function refreshTailwindStyles() {
+  if (typeof tailwind !== 'undefined' && typeof tailwind.refresh === 'function') {
+    tailwind.refresh();
+  }
+}
+
+async function syncBillAfterRoomSave(code, room) {
+  if (isRoomVacant(room)) {
+    await deleteBillsForRoom(code);
+    return;
+  }
+  const now = new Date();
+  const period = periodKey(now.getFullYear(), now.getMonth());
+  const id = billId(code, period);
+  let bill = await getBill(id);
+  const dueIso = dueDateForPeriod(now.getFullYear(), now.getMonth(), room.dueDay).toISOString();
+  if (!bill) {
+    await putBill({
+      id,
+      roomCode: code,
+      period,
+      amount: room.rent,
+      dueDate: dueIso,
+      status: 'unpaid',
+      paidAt: null,
+      proofThumb: null,
+      proofImage: null,
+      paymentMethod: null,
+      paymentRef: null,
+      paymentNote: null,
+    });
+    return;
+  }
+  if (bill.status === 'unpaid') {
+    bill.amount = room.rent;
+    bill.dueDate = dueIso;
+    await putBill(bill);
+  }
+}
+
+async function render() {
+  const setup = await getMeta('setupComplete');
+  const route = parseRoute();
+
+  if (setup?.value !== true && route.name !== 'setup') {
+    if (location.hash !== '#/setup') navigate('#/setup');
+    await renderSetup(appEl);
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+
+  await ensureBillsForCurrentPeriod();
+
+  if (route.name === 'setup') await renderSetup(appEl);
+  else if (route.name === 'dashboard') await renderDashboard(appEl, state);
+  else if (route.name === 'riwayat') await renderHistory(appEl, state);
+  else if (route.name === 'detail') {
+    const ok = await renderDetail(appEl, route.code);
+    if (!ok) navigate('#/');
+  } else if (route.name === 'edit') {
+    const ok = await renderEdit(appEl, route.code);
+    if (!ok) navigate('#/');
+  } else if (route.name === 'kelola') await renderKelola(appEl);
+
+  renderOverlay(overlayEl, state);
+  refreshTailwindStyles();
+}
+
+async function handleClick(event) {
+  const el = event.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+  const code = el.dataset.code;
+
+  if (action === 'set-filter') {
+    state.filter = el.dataset.filter;
+    await renderDashboard(appEl, state);
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'set-history-period') {
+    state.historyPeriod = el.dataset.period;
+    await renderHistory(appEl, state);
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'history-prev' || action === 'history-next') {
+    const { year, monthIndex } = parsePeriod(state.historyPeriod || periodKey(new Date().getFullYear(), new Date().getMonth()));
+    const delta = action === 'history-prev' ? -1 : 1;
+    const d = new Date(year, monthIndex + delta, 1);
+    state.historyPeriod = periodKey(d.getFullYear(), d.getMonth());
+    await renderHistory(appEl, state);
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'complete-setup') {
+    await completeSetupWizard();
+    state.toast = 'Setup selesai — silakan isi data kamar';
+    navigate('#/');
+    return;
+  }
+  if (action === 'reset-empty-rooms') {
+    if (
+      !window.confirm(
+        'Hapus semua data kos di HP ini dan mulai dari 10 kamar kosong? Backup dulu jika perlu.',
+      )
+    ) {
+      return;
+    }
+    await clearAllData();
+    await ensureSeeded();
+    state.filter = 'all';
+    state.toast = 'Data direset — mulai setup lagi';
+    navigate('#/setup');
+    return;
+  }
+  if (action === 'go-kamar') return navigate('#/');
+  if (action === 'go-riwayat') return navigate('#/riwayat');
+  if (action === 'open-kelola') return navigate('#/kelola');
+  if (action === 'open-detail' && code) return navigate(`#/kamar/${code}`);
+  if (action === 'open-edit' && code) return navigate(`#/kamar/${code}/edit`);
+  if (action === 'mark-paid' && code) {
+    const sheet = await openMarkPaidSheet(code);
+    if (!sheet) {
+      state.toast = 'Kamar kosong — isi penghuni dulu';
+      renderOverlay(overlayEl, state);
+      return;
+    }
+    state.markPaid = sheet;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'attach-proof') {
+    const sheet = await openAttachProofSheet(el.dataset.id);
+    if (!sheet) return;
+    state.attachProof = sheet;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'close-attach-proof') {
+    state.attachProof = null;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'confirm-attach-proof') {
+    if (!state.attachProof?.billId) return;
+    const form = overlayEl.querySelector('#attach-proof-form');
+    const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
+    const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
+    await saveAttachedProof(
+      {
+        billId: state.attachProof.billId,
+        method,
+        paymentRef,
+        proofThumb: state.attachProof.proofThumb,
+        proofImage: state.attachProof.proofImage,
+      },
+      state,
+    );
+    await render();
+    return;
+  }
+  if (action === 'undo-paid' && code) {
+    if (!window.confirm('Batalkan status lunas kamar ini? Bukti yang tersimpan ikut dihapus.')) return;
+    await undoMarkPaid(code, state);
+    await render();
+    return;
+  }
+  if (action === 'close-mark-paid') {
+    state.markPaid = null;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'confirm-mark-paid') {
+    if (!state.markPaid?.code) return;
+    const form = overlayEl.querySelector('#mark-paid-form');
+    const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
+    const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
+    await completeMarkPaid(
+      state.markPaid.code,
+      {
+        method,
+        paymentRef,
+        proofThumb: state.markPaid.proofThumb,
+        proofImage: state.markPaid.proofImage,
+      },
+      state,
+    );
+    await render();
+    return;
+  }
+  if (action === 'wa-reminder' && code) {
+    const wa = await buildWaReminder(code);
+    if (!wa) {
+      state.toast = 'Tidak bisa WA — isi nomor penghuni dulu';
+      renderOverlay(overlayEl, state);
+      return;
+    }
+    state.wa = wa;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'close-wa') {
+    state.wa = null;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'close-proof') {
+    state.proof = null;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'view-proof') {
+    const bill = await getBill(el.dataset.id);
+    const room = bill ? await getRoom(bill.roomCode) : null;
+    if (bill && room) {
+      state.proof = {
+        roomCode: bill.roomCode,
+        tenantName: roomDisplayName(room),
+        amount: bill.amount,
+        proofThumb: bill.proofThumb,
+        proofImage: bill.proofImage,
+        paidAtLabel: formatPaidDateTime(bill.paidAt),
+        paymentLine: paymentLabel(bill),
+      };
+      renderOverlay(overlayEl, state);
+      refreshTailwindStyles();
+    }
+    return;
+  }
+  if (action === 'export-data') {
+    const data = await exportSnapshot();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kosku-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    state.toast = 'Backup diunduh';
+    renderOverlay(overlayEl, state);
+    setTimeout(() => {
+      state.toast = null;
+      renderOverlay(overlayEl, state);
+    }, 2000);
+  }
+}
+
+async function handleSubmit(event) {
+  const form = event.target.closest('#edit-form');
+  if (!form) return;
+  event.preventDefault();
+  const code = form.dataset.code;
+  const fd = new FormData(form);
+  const room = await getRoom(code);
+  if (!room) return;
+  const updated = normalizeRoomOnSave(room, fd);
+  await putRoom(updated);
+  await syncBillAfterRoomSave(code, updated);
+  state.toast = isRoomVacant(updated)
+    ? `${code} disimpan (kosong)`
+    : `Data ${code} disimpan`;
+  const setup = await getMeta('setupComplete');
+  if (setup?.value !== true) navigate('#/setup');
+  else navigate(`#/kamar/${code}`);
+}
+
+function bindEvents() {
+  appEl.addEventListener('click', handleClick);
+  // Capture phase: modal inner containers call event.stopPropagation() to block backdrop close.
+  overlayEl.addEventListener('click', handleClick, true);
+  document.addEventListener('submit', handleSubmit);
+  document.addEventListener('change', async (e) => {
+    const proofInput = e.target.closest('[data-action="proof-file"]');
+    if (proofInput?.files?.[0]) {
+      const target = state.attachProof || state.markPaid;
+      if (!target) return;
+      try {
+        const images = await prepareProofImages(proofInput.files[0]);
+        target.preview = images.full;
+        target.proofThumb = images.thumb;
+        target.proofImage = images.full;
+        renderOverlay(overlayEl, state);
+        refreshTailwindStyles();
+      } catch (err) {
+        state.toast = err.message || 'Gagal memproses foto';
+        renderOverlay(overlayEl, state);
+        refreshTailwindStyles();
+      }
+      proofInput.value = '';
+      return;
+    }
+    const input = e.target.closest('[data-action="import-file"]');
+    if (!input?.files?.[0]) return;
+    const file = input.files[0];
+    file
+      .text()
+      .then((text) => importSnapshot(JSON.parse(text)))
+      .then(() => {
+        state.toast = 'Backup berhasil diimpor';
+        navigate('#/');
+      })
+      .catch(() => {
+        state.toast = 'Gagal impor backup';
+        renderOverlay(overlayEl, state);
+      });
+    input.value = '';
+  });
+  window.addEventListener('hashchange', () => render());
+}
+
+async function boot() {
+  await ensureSeeded();
+  bindEvents();
+  const setup = await getMeta('setupComplete');
+  if (setup?.value !== true) location.hash = '#/setup';
+  else if (!location.hash) location.hash = '#/';
+  await render();
+  if ('serviceWorker' in navigator) {
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+boot().catch((err) => {
+  appEl.innerHTML = `<p class="p-lg text-error font-body">Gagal memuat: ${escapeHtml(err.message)}</p>`;
+});

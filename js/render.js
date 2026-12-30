@@ -1,0 +1,427 @@
+import {
+  getAllRooms,
+  getRoom,
+  getBill,
+  getBillsForPeriod,
+  getBillsForRoom,
+} from './db.js';
+import {
+  formatRupiah,
+  monthLabel,
+  shortDate,
+  parsePeriod,
+  periodKey,
+  paymentStatus,
+  formatPhoneDisplay,
+  escapeHtml,
+  billId,
+  dueDateForPeriod,
+  formatPaidDateTime,
+  paymentLabel,
+} from './utils.js';
+import { shellHeader } from './shell.js';
+import { PAYMENT_METHODS } from './actions.js';
+import { isRoomVacant, roomDisplayName } from './room-model.js';
+
+function sortEntries(entries) {
+  const priority = { overdue: 0, today: 1, soon: 2, ok: 3, paid: 4, vacant: 5 };
+  return [...entries].sort((a, b) => {
+    const pa = priority[a.status?.kind] ?? 9;
+    const pb = priority[b.status?.kind] ?? 9;
+    if (pa !== pb) return pa - pb;
+    return a.room.code.localeCompare(b.room.code);
+  });
+}
+
+function vacantCard(room) {
+  return `
+    <button type="button" data-action="open-detail" data-code="${room.code}" class="room-card flex items-center justify-between gap-md p-md rounded bg-surface-container-low border border-dashed border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container text-left w-full">
+      <div class="flex items-center gap-md min-w-0">
+        <span class="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-sm bg-surface-container-high font-mono text-mono-md text-on-surface-variant">${room.code}</span>
+        <div class="min-w-0">
+          <h3 class="font-title text-title-md text-on-surface-variant">Kamar kosong</h3>
+          <p class="font-body text-body-sm text-on-surface-variant tabular-nums">Tarif ${formatRupiah(room.rent)} • tempo tgl ${room.dueDay}</p>
+        </div>
+      </div>
+      <span class="shrink-0 px-sm py-xs rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm">Kosong</span>
+    </button>`;
+}
+
+function unpaidCard(entry, bill) {
+  const { room, status } = entry;
+  const phone = formatPhoneDisplay(room.phone);
+  return `
+    <article class="room-card flex flex-col gap-md p-lg rounded bg-surface-container border border-outline-variant">
+      <header class="flex items-start justify-between gap-sm">
+        <button type="button" data-action="open-detail" data-code="${room.code}" class="flex items-center gap-md flex-1 min-w-0 text-left">
+          <span class="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-sm bg-surface-container-high font-mono text-mono-md text-on-surface">${room.code}</span>
+          <div class="min-w-0">
+            <h3 class="font-title text-title-md text-on-surface">${escapeHtml(room.tenantName)}</h3>
+            <p class="font-body text-body-sm text-on-surface-variant tabular-nums">Jatuh tempo Tgl ${room.dueDay} • ${phone}</p>
+          </div>
+        </button>
+        <span class="${status.badgeClass}">${escapeHtml(status.label)}</span>
+      </header>
+      <div class="flex items-center justify-between gap-sm">
+        <span class="font-mono text-mono-md text-on-surface tabular-nums">${formatRupiah(bill.amount)}</span>
+        <span class="font-body text-body-sm text-on-surface-variant">${escapeHtml(room.amenities)}</span>
+      </div>
+      <footer class="flex items-center gap-sm pt-sm border-t border-outline-variant">
+        <button type="button" data-action="mark-paid" data-code="${room.code}" class="flex-1 inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-primary text-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-primary-container">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">check_circle</span><span>Tandai Lunas</span></button>
+        <button type="button" data-action="wa-reminder" data-code="${room.code}" class="inline-flex items-center justify-center gap-xs px-md py-sm rounded bg-surface-container-high text-primary border border-outline-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest"><span class="material-symbols-outlined text-body-md" aria-hidden="true">chat</span> WA</button>
+      </footer>
+    </article>`;
+}
+
+function paidCard(entry, bill) {
+  const { room } = entry;
+  return `
+    <button type="button" data-action="open-detail" data-code="${room.code}" class="room-card flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-high text-left w-full">
+      <div class="flex items-center gap-md min-w-0">
+        <span class="inline-flex items-center justify-center w-10 h-10 shrink-0 rounded-sm bg-surface-container-high font-mono text-mono-md text-primary">${room.code}</span>
+        <div class="min-w-0">
+          <h3 class="font-title text-title-md text-on-surface">${escapeHtml(room.tenantName)}</h3>
+          <p class="font-body text-body-sm text-on-surface-variant tabular-nums">Tgl ${room.dueDay} / bln • ${formatRupiah(bill.amount)}</p>
+        </div>
+      </div>
+      <span class="shrink-0 px-sm py-xs rounded-full bg-surface-container-high text-primary font-label text-label-sm">Lunas</span>
+    </button>`;
+}
+
+export async function renderDashboard(appEl, state) {
+  const now = new Date();
+  const period = periodKey(now.getFullYear(), now.getMonth());
+  const { year, monthIndex } = parsePeriod(period);
+  const subtitle = `10 Kamar • ${monthLabel(year, monthIndex)}`;
+  const rooms = await getAllRooms();
+  const bills = await getBillsForPeriod(period);
+  const billMap = Object.fromEntries(bills.map((b) => [b.roomCode, b]));
+  const entries = rooms.map((room) => {
+    if (isRoomVacant(room)) {
+      return { room, bill: null, status: { kind: 'vacant', label: 'Kosong', badgeClass: '' }, due: null };
+    }
+    const bill = billMap[room.code];
+    const due = bill ? new Date(bill.dueDate) : dueDateForPeriod(year, monthIndex, room.dueDay);
+    const status = paymentStatus(bill || { status: 'unpaid' }, due, now);
+    return { room, bill, status, due };
+  });
+  let paidCount = 0;
+  let unpaidCount = 0;
+  let vacantCount = 0;
+  let collected = 0;
+  let remaining = 0;
+  let occupiedCount = 0;
+  for (const e of entries) {
+    if (isRoomVacant(e.room)) {
+      vacantCount++;
+      continue;
+    }
+    occupiedCount++;
+    if (!e.bill) continue;
+    if (e.bill.status === 'paid') {
+      paidCount++;
+      collected += e.bill.amount;
+    } else {
+      unpaidCount++;
+      remaining += e.bill.amount;
+    }
+  }
+  const cards = sortEntries(entries)
+    .filter((e) => {
+      if (state.filter === 'vacant') return isRoomVacant(e.room);
+      if (isRoomVacant(e.room)) return state.filter === 'all';
+      if (!e.bill) return false;
+      if (state.filter === 'all') return true;
+      return e.bill.status === state.filter;
+    })
+    .map((e) => {
+      if (isRoomVacant(e.room)) return vacantCard(e.room);
+      return e.bill.status === 'paid' ? paidCard(e, e.bill) : unpaidCard(e, e.bill);
+    })
+    .join('');
+  let remainingText = 'Semua kamar terisi sudah lunas bulan ini';
+  if (unpaidCount > 0) remainingText = `Sisa tagihan ${formatRupiah(remaining)} dari ${unpaidCount} kamar`;
+  else if (occupiedCount === 0) remainingText = 'Belum ada penghuni — isi data lewat kamar kosong';
+  else if (vacantCount > 0 && paidCount === occupiedCount) {
+    remainingText = `${vacantCount} kamar masih kosong`;
+  }
+  const filterBtn = (f, label) => {
+    const active = state.filter === f;
+    const cls = active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high';
+    return `<button type="button" data-action="set-filter" data-filter="${f}" class="inline-flex px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${cls}">${label}</button>`;
+  };
+  appEl.innerHTML = `
+    <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+      ${shellHeader({ tab: 'kamar', subtitle })}
+      <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+        <article class="flex flex-col gap-md p-lg rounded bg-surface-container border border-outline-variant">
+          <header class="flex items-center justify-between"><h2 class="font-label text-label-sm text-on-surface-variant">Pemasukan ${monthLabel(year, monthIndex).split(' ')[0]}</h2><span class="font-mono text-mono-sm text-primary tabular-nums">${paidCount}/${occupiedCount || 0} Lunas</span></header>
+          <p class="font-display text-display-lg-mobile text-on-surface tabular-nums">${formatRupiah(collected)}</p>
+          <p class="font-body text-body-sm text-on-surface-variant">${remainingText}</p>
+        </article>
+        <section class="flex gap-sm overflow-x-auto">${filterBtn('all', `Semua (${rooms.length})`)}${filterBtn('unpaid', `Belum Bayar (${unpaidCount})`)}${filterBtn('paid', `Lunas (${paidCount})`)}${filterBtn('vacant', `Kosong (${vacantCount})`)}</section>
+        <section class="flex flex-col gap-md">${cards}</section>
+      </main>
+    </div>`;
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+export async function renderHistory(appEl, state) {
+  const now = new Date();
+  if (!state.historyPeriod) state.historyPeriod = periodKey(now.getFullYear(), now.getMonth());
+  const period = state.historyPeriod;
+  const { year, monthIndex } = parsePeriod(period);
+  const bills = (await getBillsForPeriod(period)).filter((b) => b.status === 'paid');
+  const roomMap = Object.fromEntries((await getAllRooms()).map((r) => [r.code, r]));
+  const sorted = bills.sort((a, b) => new Date(b.paidAt || b.dueDate) - new Date(a.paidAt || a.dueDate));
+  const total = sorted.reduce((s, b) => s + b.amount, 0);
+  // quick-jump chips: 6 months ending at the selected month
+  const chips = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(year, monthIndex - i, 1);
+    chips.push(periodKey(d.getFullYear(), d.getMonth()));
+  }
+  const list = sorted
+    .map((bill) => {
+      const room = roomMap[bill.roomCode];
+      if (!room) return '';
+      const paid = bill.paidAt ? new Date(bill.paidAt) : new Date(bill.dueDate);
+      const dateStr = `${paid.getDate()} ${MONTHS_SHORT[paid.getMonth()]}`;
+      const hasProof = bill.proofThumb || bill.proofImage;
+      const proof = hasProof
+        ? `<button type="button" data-action="view-proof" data-id="${bill.id}" class="font-label text-label-sm text-primary">Lihat bukti</button>`
+        : `<span class="font-label text-label-sm text-on-surface-variant">${bill.paymentMethod === 'Tunai' ? 'Kwitansi' : escapeHtml(paymentLabel(bill))}</span>`;
+      return `<article class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
+        <div class="flex items-center gap-md min-w-0"><span class="w-10 h-10 rounded-sm bg-surface-container-high font-mono text-mono-md text-primary inline-flex items-center justify-center">${bill.roomCode}</span>
+        <div><h3 class="font-title text-title-md">${escapeHtml(room.tenantName)}</h3><p class="font-body text-body-sm text-on-surface-variant">${dateStr} • ${escapeHtml(paymentLabel(bill))}</p></div></div>
+        <div class="text-right"><span class="font-mono text-mono-md tabular-nums">${formatRupiah(bill.amount)}</span><div>${proof}</div></div></article>`;
+    })
+    .join('');
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">${shellHeader({ tab: 'riwayat', subtitle: `10 Kamar • ${monthLabel(year, monthIndex)}` })}
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <section class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
+        <button type="button" data-action="history-prev" aria-label="Bulan sebelumnya" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+        </button>
+        <div class="text-center">
+          <p class="font-headline text-headline-md text-on-surface">${monthLabel(year, monthIndex)}</p>
+          <p class="font-body text-body-sm text-on-surface-variant">${sorted.length} transaksi lunas • ${formatRupiah(total)}</p>
+        </div>
+        <button type="button" data-action="history-next" aria-label="Bulan berikutnya" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        </button>
+      </section>
+      <section class="flex gap-sm overflow-x-auto pb-xs">
+        ${chips
+          .map((p) => {
+            const pr = parsePeriod(p);
+            const active = p === period;
+            return `<button type="button" data-action="set-history-period" data-period="${p}" class="px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high'}">${monthLabel(pr.year, pr.monthIndex)}</button>`;
+          })
+          .join('')}
+      </section>
+      <section class="flex flex-col gap-md">${list || '<p class="text-on-surface-variant font-body text-body-md">Belum ada pembayaran bulan ini.</p>'}</section>
+    </main></div>`;
+}
+
+export async function renderDetail(appEl, code) {
+  const room = await getRoom(code);
+  if (!room) { appEl.innerHTML = ''; return false; }
+  if (isRoomVacant(room)) {
+    appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
+      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <div><h1 class="font-headline text-headline-md">Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">Belum ada penghuni</p></div></div>
+      <button type="button" data-action="open-edit" data-code="${code}" class="px-md py-sm rounded border border-outline-variant bg-surface-container-high font-label text-label-sm">Atur</button></header>
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <article class="p-lg rounded bg-surface-container-low border border-dashed border-outline-variant flex flex-col gap-md">
+        <span class="px-sm py-xs rounded-full bg-surface-container-high text-on-surface-variant font-label text-label-sm w-fit">Kosong</span>
+        <p class="font-body text-body-md text-on-surface-variant">Isi nama penghuni, WhatsApp, dan tarif sewa. Tagihan bulan ini dibuat otomatis setelah kamar terisi.</p>
+        <div class="flex justify-between"><span class="text-on-surface-variant">Tarif saat ini</span><span class="font-mono text-mono-md">${formatRupiah(room.rent)} / bln</span></div>
+        <div class="flex justify-between"><span class="text-on-surface-variant">Jatuh tempo</span><span class="font-mono text-mono-md">Tgl ${room.dueDay} tiap bulan</span></div>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(room.amenities)}</p>
+        <button type="button" data-action="open-edit" data-code="${code}" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Isi data penghuni</button>
+      </article>
+    </main></div>`;
+    return true;
+  }
+  const now = new Date();
+  const period = periodKey(now.getFullYear(), now.getMonth());
+  const bill = await getBill(billId(code, period));
+  const due = bill ? new Date(bill.dueDate) : dueDateForPeriod(now.getFullYear(), now.getMonth(), room.dueDay);
+  const status = paymentStatus(bill || { status: 'unpaid' }, due, now);
+  const { year, monthIndex } = parsePeriod(period);
+  const nextM = monthIndex === 11 ? 0 : monthIndex + 1;
+  const nextY = monthIndex === 11 ? year + 1 : year;
+  const history = (await getBillsForRoom(code)).filter((b) => b.status === 'paid').sort((a, b) => b.period.localeCompare(a.period)).slice(0, 3);
+  const occ = [room.occupation, room.area].filter(Boolean).join(' • ');
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
+      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <div><h1 class="font-headline text-headline-md">Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(room.amenities)}</p></div></div>
+      <button type="button" data-action="open-edit" data-code="${code}" class="px-md py-sm rounded border border-outline-variant bg-surface-container-high font-label text-label-sm">Edit</button></header>
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <article class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md">
+        <div class="flex justify-between"><div><p class="font-label text-label-sm text-on-surface-variant">Tagihan ${monthLabel(year, monthIndex)}</p><p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(bill?.amount ?? room.rent)}</p></div><span class="${status.badgeClass}">${status.label}</span></div>
+        <p class="font-body text-body-sm text-on-surface-variant">Jatuh tempo setiap tanggal ${room.dueDay} • Periode ${escapeHtml(monthLabel(year, monthIndex))}</p>
+        ${bill?.status === 'paid' ? `<p class="font-body text-body-sm text-on-surface-variant">Dibayar ${escapeHtml(formatPaidDateTime(bill.paidAt))}<br/>${escapeHtml(paymentLabel(bill))}</p>${bill.proofThumb || bill.proofImage ? `<button type="button" data-action="view-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-outline-variant text-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-high">Lihat bukti transfer</button>` : `<button type="button" data-action="attach-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-outline-variant text-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-high">Lampirkan bukti transfer</button>`}<button type="button" data-action="attach-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-dashed border-outline-variant text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">Ubah bukti / referensi</button><button type="button" data-action="undo-paid" data-code="${code}" class="w-full py-md rounded border border-outline-variant text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">Batalkan status lunas</button>` : `<button type="button" data-action="mark-paid" data-code="${code}" class="w-full inline-flex items-center justify-center gap-sm py-md rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-container"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">check_circle</span>Tandai Lunas Sekarang</button>`}
+        <button type="button" data-action="wa-reminder" data-code="${code}" class="w-full inline-flex items-center justify-center gap-sm py-md rounded border border-outline-variant bg-surface-container-high text-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">chat</span>Kirim Pengingat WhatsApp</button>
+      </article>
+      <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md">
+        <div class="flex justify-between gap-md pb-md border-b border-outline-variant">
+          <div><p class="font-title text-title-md">${escapeHtml(room.tenantName)}</p><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(occ)}</p></div>
+          ${room.moveInDate ? `<span class="font-mono text-mono-sm text-primary tabular-nums shrink-0">Masuk ${escapeHtml(room.moveInDate)}</span>` : ''}
+        </div>
+        <div class="flex justify-between"><span class="font-body text-body-sm text-on-surface-variant">WhatsApp</span><span class="font-mono text-mono-md tabular-nums">${formatPhoneDisplay(room.phone)}</span></div>
+        <div class="flex justify-between"><span class="font-body text-body-sm text-on-surface-variant">Tarif kamar</span><span class="font-mono text-mono-md tabular-nums">${formatRupiah(room.rent)} / bln</span></div>
+        ${room.emergencyName ? `<div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Kontak darurat</span><span class="font-body text-body-sm">${escapeHtml(room.emergencyName)}${room.emergencyPhone ? ` • ${formatPhoneDisplay(room.emergencyPhone)}` : ''}</span></div>` : ''}
+      </section>
+      <section class="flex flex-col gap-sm">${history.map((b) => { const pr = parsePeriod(b.period); return `<div class="flex justify-between p-md rounded bg-surface-container-low border border-outline-variant"><span>${monthLabel(pr.year, pr.monthIndex)}</span><span class="font-mono text-mono-sm text-primary">${formatRupiah(b.amount)}</span></div>`; }).join('') || '<p class="text-on-surface-variant text-body-sm">Belum ada riwayat.</p>'}</section>
+    </main></div>`;
+  return true;
+}
+
+const inputCls = 'w-full px-md py-md rounded bg-surface-container-low text-on-surface border border-outline-variant font-body text-body-md focus:border-primary focus:outline-none';
+
+export async function renderEdit(appEl, code) {
+  const room = await getRoom(code);
+  if (!room) { appEl.innerHTML = ''; return false; }
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top">
+      <button type="button" data-action="open-detail" data-code="${code}" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <div><h1 class="font-headline text-headline-md">Edit Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">Data penghuni, tarif & jatuh tempo</p></div></header>
+    <main class="flex-1 px-page-margin pt-lg pb-2xl flex flex-col gap-xl">
+      <form id="edit-form" data-code="${code}" class="flex flex-col gap-xl">
+        <label class="flex items-center gap-md p-md rounded bg-surface-container-low border border-outline-variant">
+          <input type="checkbox" name="vacant" ${isRoomVacant(room) ? "checked" : ""} class="w-5 h-5 rounded border-outline-variant" />
+          <span class="font-label text-label-sm">Kamar kosong (belum ada penghuni)</span>
+        </label>
+        <section class="flex flex-col gap-md">
+          <h2 class="font-title text-title-md text-on-surface">Info penghuni</h2>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Nama lengkap penghuni</span>
+            <input name="tenantName" value="${escapeHtml(room.tenantName)}" class="${inputCls}" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Nomor WhatsApp</span>
+            <input name="phone" type="tel" inputmode="tel" value="${escapeHtml(room.phone)}" class="${inputCls} font-mono text-mono-md" />
+            <span class="font-body text-body-sm text-on-surface-variant">Untuk tombol pengingat tagihan WA</span></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Pekerjaan</span>
+            <input name="occupation" value="${escapeHtml(room.occupation || '')}" class="${inputCls}" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Kampus / kantor</span>
+            <input name="area" value="${escapeHtml(room.area || '')}" class="${inputCls}" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tanggal mulai ngekos</span>
+            <input name="moveInDate" type="date" value="${escapeHtml(room.moveInDate || '')}" class="${inputCls} font-mono" /></label>
+        </section>
+        <section class="flex flex-col gap-md">
+          <h2 class="font-title text-title-md text-on-surface">Kontak darurat</h2>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Nama kontak</span>
+            <input name="emergencyName" value="${escapeHtml(room.emergencyName || '')}" class="${inputCls}" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Nomor telepon</span>
+            <input name="emergencyPhone" type="tel" value="${escapeHtml(room.emergencyPhone || '')}" class="${inputCls} font-mono" /></label>
+        </section>
+        <section class="flex flex-col gap-md">
+          <h2 class="font-title text-title-md text-on-surface">Tarif & jatuh tempo</h2>
+          <div class="grid grid-cols-2 gap-md">
+            <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Harga / bulan (Rp)</span>
+              <input name="rent" type="number" min="0" step="50000" value="${room.rent}" class="${inputCls} font-mono tabular-nums" required /></label>
+            <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tgl jatuh tempo</span>
+              <input name="dueDay" type="number" min="1" max="31" value="${room.dueDay}" class="${inputCls} font-mono tabular-nums" required /></label>
+          </div>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Fasilitas kamar</span>
+            <input name="amenities" value="${escapeHtml(room.amenities)}" class="${inputCls}" /></label>
+        </section>
+        <button type="submit" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan perubahan</button>
+      </form>
+    </main></div>`;
+  return true;
+}
+
+export async function renderKelola(appEl) {
+  const rooms = await getAllRooms();
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-sm">
+        <p class="font-body text-body-sm text-on-surface-variant">Backup JSON ke Files/iCloud. Saat tandai lunas, foto bukti tersimpan di HP (IndexedDB).</p>
+        <button type="button" data-action="export-data" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Ekspor Backup</button>
+        <label class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-center font-label text-label-lg cursor-pointer">Impor Backup<input type="file" accept="application/json" data-action="import-file" class="hidden" /></label>
+        <button type="button" data-action="reset-empty-rooms" class="w-full py-md rounded border border-outline-variant text-warning font-label text-label-lg">Reset ke 10 kamar kosong</button>
+        <p class="font-body text-body-sm text-on-surface-variant">Hapus data demo/tagihan lama di HP ini (ekspor backup dulu kalau perlu).</p>
+      </section>
+      <section class="flex flex-col gap-md">${rooms.map((r) => `<button type="button" data-action="open-edit" data-code="${r.code}" class="flex justify-between p-md rounded bg-surface-container border border-outline-variant text-left"><span class="font-mono text-primary">${r.code}</span><span class="font-title text-title-md flex-1 mx-md">${escapeHtml(roomDisplayName(r))}</span><span class="font-mono text-mono-sm">${formatRupiah(r.rent)}</span></button>`).join('')}</section>
+    </main></div>`;
+}
+
+export function renderOverlay(overlayEl, state) {
+  let html = '';
+  if (state.markPaid) {
+    const m = state.markPaid;
+    const methods = PAYMENT_METHODS.map(
+      (opt) => `<option value="${escapeHtml(opt)}" ${m.method === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`,
+    ).join('');
+    const preview = m.preview
+      ? `<img src="${m.preview}" alt="Pratinjau bukti" class="w-full max-h-40 object-cover rounded-sm border border-outline-variant" />`
+      : `<p class="font-body text-body-sm text-on-surface-variant">Opsional — ambil screenshot transfer dari galeri.</p>`;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin" data-action="close-mark-paid">
+      <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Tandai lunas</h2><button type="button" data-action="close-mark-paid" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
+        <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
+        <form id="mark-paid-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Cara bayar</span>
+            <select name="paymentMethod" class="${inputCls}">${methods}</select></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
+            <input name="paymentRef" value="${escapeHtml(m.paymentRef || '')}" placeholder="#TRX-88412" class="${inputCls} font-mono" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti transfer</span>
+            ${preview}
+            <input type="file" accept="image/*" capture="environment" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
+          <button type="button" data-action="confirm-mark-paid" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan & tandai lunas</button>
+        </form>
+      </div></div>`;
+  }
+  if (state.attachProof) {
+    const m = state.attachProof;
+    const methods = PAYMENT_METHODS.map(
+      (opt) => `<option value="${escapeHtml(opt)}" ${m.method === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`,
+    ).join('');
+    const preview = m.preview
+      ? `<img src="${m.preview}" alt="Pratinjau bukti" class="w-full max-h-40 object-cover rounded-sm border border-outline-variant" />`
+      : `<p class="font-body text-body-sm text-on-surface-variant">Tambah atau ganti foto bukti dari galeri.</p>`;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin" data-action="close-attach-proof">
+      <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Simpan bukti</h2><button type="button" data-action="close-attach-proof" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
+        <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
+        <form id="attach-proof-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Cara bayar</span>
+            <select name="paymentMethod" class="${inputCls}">${methods}</select></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
+            <input name="paymentRef" value="${escapeHtml(m.paymentRef || '')}" placeholder="#TRX-88412" class="${inputCls} font-mono" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti</span>
+            ${preview}
+            <input type="file" accept="image/*" capture="environment" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
+          <button type="button" data-action="confirm-attach-proof" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan</button>
+        </form>
+      </div></div>`;
+  }
+  if (state.wa) {
+    const { message, phone } = state.wa;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin" data-action="close-wa"><div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()"><div class="flex justify-between"><h2 class="font-headline text-headline-md">Kirim Pengingat WA</h2><button type="button" data-action="close-wa"><span class="material-symbols-outlined">close</span></button></div><p class="p-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md">${escapeHtml(message)}</p><a href="https://wa.me/${phone}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener" class="w-full py-md rounded bg-primary text-on-primary text-center font-label text-label-lg">Buka WhatsApp & Kirim</a></div></div>`;
+  }
+  if (state.proof) {
+    const p = state.proof;
+    const img = p.proofImage || p.proofThumb;
+    html += `<div class="fixed inset-0 z-30 flex items-end bg-scrim/70 p-page-margin" data-action="close-proof"><div class="w-full max-w-md rounded-xl bg-surface-container-high p-lg border border-outline-variant flex flex-col gap-md" onclick="event.stopPropagation()">
+      <div class="flex justify-between"><h2 class="font-headline text-headline-md">Bukti transfer</h2><button type="button" data-action="close-proof"><span class="material-symbols-outlined">close</span></button></div>
+      <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-sm">
+        <div class="flex justify-between"><span class="font-mono text-mono-md text-primary">${escapeHtml(p.roomCode)}</span><span class="px-sm py-xs rounded-full bg-surface-container-high text-primary font-label text-label-sm">Terverifikasi</span></div>
+        <p class="font-title text-title-md">${escapeHtml(p.tenantName)}</p>
+        <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(p.amount)}</p>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(p.paidAtLabel || '')}</p>
+        <p class="font-mono text-mono-sm text-on-surface-variant">${escapeHtml(p.paymentLine || '')}</p>
+        ${img ? `<img src="${img}" class="mt-sm rounded-sm max-h-64 w-full object-contain bg-surface" alt="Bukti transfer" />` : ''}
+      </div></div></div>`;
+  }
+  if (state.toast) html += `<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 px-lg py-md rounded-full bg-surface-container-high border border-primary font-body text-body-sm">${escapeHtml(state.toast)}</div>`;
+  overlayEl.innerHTML = html;
+}
