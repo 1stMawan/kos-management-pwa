@@ -64,6 +64,9 @@ scripts/smoke.sh  # post-deploy smoke against the live Pages site
 - New behaviour needs a flow test in `tests/` (same file or a new `*.test.mjs`).
   Do not weaken or delete an existing test to make a green run; say so in the PR if you
   think a test is wrong.
+- Flow-test floor: `test.sh` carries `FLOW_FLOOR=13` and fails when the number of passing
+  flow tests drops below it. Add tests -> raise the floor in the same PR. The floor on
+  `master` only ever goes up; deleting a test is a visible gate failure, not a green run.
 
 ## Git and review
 
