@@ -67,6 +67,12 @@ scripts/smoke.sh  # post-deploy smoke against the live Pages site
 
 ## Git and review
 
+- Creating a card from an interactive shell: `hk create` stamps `created_by` from
+  `${HERMES_PROFILE:-default}` — run it as `HERMES_PROFILE=techlead hk create ...` (a
+  dispatcher-spawned worker already has the variable). Otherwise `created_by=default`
+  and the card comes back to Summer instead of the lead; the card has to be archived and
+  recreated. `.hermes-kanban.json` sets `reviewer: techlead` as the fallback for a
+  creator that resolves to no profile.
 - `master` is protected by repository ruleset `protect-master-pr-only`: PR required,
   no direct push, no force push, no branch delete. Every push to `master` deploys Pages.
 - One worktree per card (`workspace: worktree:/home/mawan/kos-management-pwa`): never

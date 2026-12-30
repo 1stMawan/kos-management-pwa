@@ -1,6 +1,7 @@
 {
   "board": "default",
   "workspace": "worktree:/home/mawan/kos-management-pwa",
+  "reviewer": "techlead",
   "verify": "./test.sh",
   "smoke": "scripts/smoke.sh"
 }
