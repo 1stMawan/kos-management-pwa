@@ -21,9 +21,24 @@ Offline-first boarding house billing PWA (10 rooms). Data is stored in **Indexed
 
 Open `http://127.0.0.1:8787` (or the LAN URL shown) on a phone/Safari for PWA install tests.
 
+## Test gate
+
+```bash
+./test.sh
+```
+
+Ends with `test.sh: N pass / M fail`; exit code 0 only when all pass. It checks the
+static bundle, serves it once (`curl`) and runs the data-layer flow tests
+(`node --test`, real modules over `fake-indexeddb`): seed → occupy room → bill →
+mark paid → undo → export backup → wipe → import backup.
+
+Dev-only dependency, no build step: run `npm install` once for `fake-indexeddb`.
+Not covered yet: the UI path in `js/app.js` (`syncBillAfterRoomSave` is DOM-coupled
+and cannot be imported headless).
+
 ## Deploy (static hosting)
 
-Live on **GitHub Pages** (repo `1stMawan/kos-management-pwa`, branch `master`, root). Pushes to `master` deploy automatically.
+Live on **GitHub Pages** (repo `1stMawan/kos-management-pwa`, branch `master`, root). `master` is branch-protected: changes land through a PR (worker branch → PR → review → merge) and every merge deploys.
 
 The repo root (`index.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `js/`) also works on any static host with **HTTPS** (Cloudflare Pages, Netlify, Vercel). All paths are relative so subpath hosting works.
 

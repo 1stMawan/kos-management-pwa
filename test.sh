@@ -1,38 +1,69 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Dahlia Kost gate: static bundle checks, served-bundle smoke, headless flow tests.
+# First line is the machine-readable summary: "test.sh: N pass / M fail".
+# Exit 0 only when every check passes. No network, no browser, no machine-local paths.
+set -uo pipefail
+
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-required=(
-  index.html
-  manifest.webmanifest
-  sw.js
-  js/app.js
-  js/db.js
-  js/render.js
-  js/render-setup.js
-  js/room-model.js
-  icons/icon-192.png
-)
+PASS=0
+FAIL=0
+ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
+bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
+check() { # check <name> <command...>
+  local name="$1"; shift
+  if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi
+}
+http_has() { # http_has <label> <path> <fixed-string>
+  local label="$1" path="$2" needle="$3" body
+  if body="$(curl -fsS "http://127.0.0.1:${PORT}${path}" 2>/dev/null)" && grep -qF -- "$needle" <<<"$body"; then
+    ok "$label"
+  else
+    bad "$label"
+  fi
+}
 
-for f in "${required[@]}"; do
-  test -f "$f" || { echo "missing: $f"; exit 1; }
+# 1. Static bundle -----------------------------------------------------------
+for f in index.html manifest.webmanifest sw.js \
+         js/app.js js/db.js js/render.js js/render-setup.js js/room-model.js \
+         js/actions.js js/utils.js js/seed.js icons/icon-192.png icons/icon-512.png; do
+  check "file present: $f" test -f "$f"
 done
 
+# 2. Served bundle (paths, SW registration hook, manifest) -------------------
 PORT="${PORT:-8799}"
-python3 -m http.server "$PORT" --bind 127.0.0.1 &
-PID=$!
-cleanup() { kill "$PID" 2>/dev/null || true; }
-trap cleanup EXIT
-
+python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+SERVER_PID=$!
+trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 sleep 0.4
-body="$(curl -fsS "http://127.0.0.1:${PORT}/index.html")"
-echo "$body" | grep -q 'Dahlia Kost'
-echo "$body" | grep -q 'js/app.js'
 
-curl -fsS "http://127.0.0.1:${PORT}/manifest.webmanifest" | grep -q 'Dahlia Kost'
-curl -fsS "http://127.0.0.1:${PORT}/js/app.js" | grep -q 'completeSetupWizard'
-curl -fsS "http://127.0.0.1:${PORT}/js/room-model.js" | grep -q 'isRoomVacant'
-curl -fsS "http://127.0.0.1:${PORT}/js/render.js" | grep -q 'vacantCard'
+http_has "index.html serves the app shell" /index.html "Dahlia Kost"
+http_has "index.html loads js/app.js"      /index.html "js/app.js"
+http_has "manifest served"                 /manifest.webmanifest "Dahlia Kost"
+http_has "app.js exports setup wizard"     /js/app.js "completeSetupWizard"
+http_has "room-model.js exports vacancy"   /js/room-model.js "isRoomVacant"
+http_has "render.js renders vacant cards"  /js/render.js "vacantCard"
+http_has "service worker served"           /sw.js "CACHE"
 
-echo "OK: static PWA bundle looks good on port ${PORT}"
+# 3. Flow tests (data layer over fake-indexeddb) -----------------------------
+if ! command -v node >/dev/null 2>&1; then
+  bad "flow tests: node not installed"
+elif [ ! -d node_modules/fake-indexeddb ]; then
+  bad "flow tests: dev dependency missing (run: npm install)"
+else
+  TAP="$(node --test --test-reporter=tap tests/ 2>&1)"
+  T_PASS="$(grep -E '^# pass [0-9]+$' <<<"$TAP" | tail -1 | awk '{print $3}')"
+  T_FAIL="$(grep -E '^# fail [0-9]+$' <<<"$TAP" | tail -1 | awk '{print $3}')"
+  T_PASS="${T_PASS:-0}"; T_FAIL="${T_FAIL:-0}"
+  PASS=$((PASS + T_PASS)); FAIL=$((FAIL + T_FAIL))
+  if [ "$T_FAIL" -eq 0 ] && [ "$T_PASS" -gt 0 ]; then
+    echo "ok   - flow tests: ${T_PASS} passed"
+  else
+    echo "FAIL - flow tests: ${T_PASS} pass / ${T_FAIL} fail"
+    grep -E '^not ok ' <<<"$TAP" | sed 's/^/       /'
+  fi
+fi
+
+echo "test.sh: ${PASS} pass / ${FAIL} fail"
+[ "$FAIL" -eq 0 ]
