@@ -1,4 +1,4 @@
-const CACHE = 'kosku-cache-v21';
+const CACHE = 'kosku-cache-v22';
 
 // Relative paths so the app works under a subpath (e.g. GitHub Pages /repo/).
 const PRECACHE = [
@@ -6,6 +6,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './js/app.js',
+  './js/bill-sync.js',
   './js/db.js',
   './js/utils.js',
   './js/seed.js',

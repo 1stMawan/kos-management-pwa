@@ -71,6 +71,7 @@ migration, and never break an older export file.
 | `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `completeMarkPaid`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `buildWaReminder` |
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
 | `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
+| `js/bill-sync.js` | `syncBillAfterRoomSave` |
 
 ## Covered by `tests/flow.test.mjs` (9 flow tests)
 
@@ -79,8 +80,13 @@ vacant room has no bill and mark-paid refuses it → mark paid stores method/ref
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
-## Known gap (open card)
+Plus `tests/bill-sync.test.mjs` (4 flow tests) for the save-room-form → bill sync path
+(invariants 1 and 3 above).
 
-`syncBillAfterRoomSave()` in `js/app.js` — the save-room-form → bill appears/updates/cleans
-path — is DOM-coupled and not importable headless, so it is **not** covered by the flow
-tests. Extracting it to a testable module is the open card `js/bill-sync.js`.
+## Known gap — closed
+
+`syncBillAfterRoomSave()` now lives in `js/bill-sync.js` and is covered by
+`tests/bill-sync.test.mjs` (4 flow tests): occupying a room creates the current-period
+bill, changing `rent`/`dueDay` updates an unpaid bill, a `paid` bill is left untouched, and
+clearing the tenant removes the room's bills. `js/app.js` imports it and calls it from the
+save-room form handler, so the UI path and the tested path are the same code.
