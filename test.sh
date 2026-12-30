@@ -9,6 +9,8 @@ cd "$ROOT"
 
 PASS=0
 FAIL=0
+# Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
+FLOW_FLOOR=13
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
@@ -57,11 +59,14 @@ else
   T_FAIL="$(grep -E '^# fail [0-9]+$' <<<"$TAP" | tail -1 | awk '{print $3}')"
   T_PASS="${T_PASS:-0}"; T_FAIL="${T_FAIL:-0}"
   PASS=$((PASS + T_PASS)); FAIL=$((FAIL + T_FAIL))
-  if [ "$T_FAIL" -eq 0 ] && [ "$T_PASS" -gt 0 ]; then
-    echo "ok   - flow tests: ${T_PASS} passed"
-  else
+  if [ "$T_FAIL" -gt 0 ] || [ "$T_PASS" -eq 0 ]; then
     echo "FAIL - flow tests: ${T_PASS} pass / ${T_FAIL} fail"
     grep -E '^not ok ' <<<"$TAP" | sed 's/^/       /'
+  elif [ "$T_PASS" -lt "$FLOW_FLOOR" ]; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL - flow tests: ${T_PASS} passed, below floor ${FLOW_FLOOR} (a test was removed; raise the floor when adding)"
+  else
+    echo "ok   - flow tests: ${T_PASS} passed"
   fi
 fi
 
