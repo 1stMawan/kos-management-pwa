@@ -422,8 +422,9 @@ function bindEvents() {
         showToast('Backup berhasil diimpor');
         navigate('#/');
       })
-      .catch(() => {
-        showToast('Gagal impor backup');
+      .catch((err) => {
+        console.error('import failed', err);
+        showToast(`Gagal impor: ${err?.name || 'Error'}`);
       });
     input.value = '';
   });
