@@ -107,9 +107,9 @@ def main():
         img.convert("RGB").save(OUT / name, "PNG", optimize=True)
         print("wrote", name, img.size)
 
-    save("icon-512.png", flower(512, pad=0.30), 512, rounded=0.18)
-    save("icon-192.png", flower(192, pad=0.30), 192, rounded=0.20)
-    save("icon-180.png", flower(180, pad=0.28), 180, rounded=0.22)  # apple touch: opaque, no transparency
+    save("icon-512.png", flower(512, pad=0.30), 512, rounded=0.0)
+    save("icon-192.png", flower(192, pad=0.30), 192, rounded=0.0)
+    save("icon-180.png", flower(180, pad=0.28), 180, rounded=0.0)  # apple touch: opaque, no transparency
     maskable = with_bg(512, flower(512, pad=0.16), 0.0)
     maskable.convert("RGB").save(OUT / "icon-maskable-512.png", "PNG", optimize=True)
     print("wrote icon-maskable-512.png")
