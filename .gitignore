@@ -2,3 +2,4 @@ design-ref/
 .DS_Store
 tmp-download/
 node_modules/
+.worktrees/
