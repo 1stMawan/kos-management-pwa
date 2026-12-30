@@ -1,4 +1,4 @@
-const CACHE = 'kosku-cache-v16';
+const CACHE = 'kosku-cache-v17';
 
 // Relative paths so the app works under a subpath (e.g. GitHub Pages /repo/).
 const PRECACHE = [
@@ -18,6 +18,7 @@ const PRECACHE = [
   './js/tailwind-config.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   'https://cdn.tailwindcss.com?plugins=forms,container-queries',
   'https://fonts.googleapis.com/css2?family=Sora:wght@600;700&display=swap',
   'https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600&display=swap',
