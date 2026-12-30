@@ -85,5 +85,9 @@ scripts/smoke.sh  # post-deploy smoke against the live Pages site
 
 ## Done means
 
-- gate green with both lines quoted, PR merged by the lead, and the card updated with the
-  PR number and the gate output.
+- gate green with both lines quoted, **PR merged by the lead inside the review run**, and the
+  card updated with the PR number, the merge commit and the gate output.
+- `done` is not `shipped`: the review run merges (`gh pr merge --squash`) **before**
+  completing the card. If the merge is rejected (conflict, ruleset, red CI), the review run
+  blocks the card with the exact error — it never completes a card whose diff is not on
+  `master`. Anyone who reads a `done` card must be able to see the merge commit on `master`.
