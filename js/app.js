@@ -71,6 +71,21 @@ function navigate(hash) {
   location.hash = hash;
 }
 
+let toastTimer = null;
+
+/** Show a toast and auto-dismiss it (re-renders the overlay when it expires). */
+function showToast(message, duration = 2400) {
+  state.toast = message;
+  if (toastTimer) clearTimeout(toastTimer);
+  renderOverlay(overlayEl, state);
+  refreshTailwindStyles();
+  toastTimer = setTimeout(() => {
+    toastTimer = null;
+    state.toast = null;
+    renderOverlay(overlayEl, state);
+  }, duration);
+}
+
 function refreshTailwindStyles() {
   if (typeof tailwind !== 'undefined' && typeof tailwind.refresh === 'function') {
     tailwind.refresh();
@@ -172,7 +187,7 @@ async function handleClick(event) {
   }
   if (action === 'complete-setup') {
     await completeSetupWizard();
-    state.toast = 'Setup selesai — silakan isi data kamar';
+    showToast('Setup selesai — silakan isi data kamar');
     navigate('#/');
     return;
   }
@@ -187,7 +202,7 @@ async function handleClick(event) {
     await clearAllData();
     await ensureSeeded();
     state.filter = 'all';
-    state.toast = 'Data direset — mulai setup lagi';
+    showToast('Data direset — mulai setup lagi');
     navigate('#/setup');
     return;
   }
@@ -199,8 +214,7 @@ async function handleClick(event) {
   if (action === 'mark-paid' && code) {
     const sheet = await openMarkPaidSheet(code);
     if (!sheet) {
-      state.toast = 'Kamar kosong — isi penghuni dulu';
-      renderOverlay(overlayEl, state);
+      showToast('Kamar kosong — isi penghuni dulu');
       return;
     }
     state.markPaid = sheet;
@@ -227,7 +241,7 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#attach-proof-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    await saveAttachedProof(
+    const msg = await saveAttachedProof(
       {
         billId: state.attachProof.billId,
         method,
@@ -238,12 +252,14 @@ async function handleClick(event) {
       state,
     );
     await render();
+    if (msg) showToast(msg);
     return;
   }
   if (action === 'undo-paid' && code) {
     if (!window.confirm('Batalkan status lunas kamar ini? Bukti yang tersimpan ikut dihapus.')) return;
-    await undoMarkPaid(code, state);
+    const msg = await undoMarkPaid(code, state);
     await render();
+    if (msg) showToast(msg);
     return;
   }
   if (action === 'close-mark-paid') {
@@ -257,7 +273,7 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#mark-paid-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    await completeMarkPaid(
+    const msg = await completeMarkPaid(
       state.markPaid.code,
       {
         method,
@@ -268,13 +284,13 @@ async function handleClick(event) {
       state,
     );
     await render();
+    if (msg) showToast(msg);
     return;
   }
   if (action === 'wa-reminder' && code) {
     const wa = await buildWaReminder(code);
     if (!wa) {
-      state.toast = 'Tidak bisa WA — isi nomor penghuni dulu';
-      renderOverlay(overlayEl, state);
+      showToast('Tidak bisa WA — isi nomor penghuni dulu');
       return;
     }
     state.wa = wa;
@@ -321,12 +337,7 @@ async function handleClick(event) {
     a.download = `kosku-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    state.toast = 'Backup diunduh';
-    renderOverlay(overlayEl, state);
-    setTimeout(() => {
-      state.toast = null;
-      renderOverlay(overlayEl, state);
-    }, 2000);
+    showToast('Backup diunduh');
   }
 }
 
@@ -341,9 +352,7 @@ async function handleSubmit(event) {
   const updated = normalizeRoomOnSave(room, fd);
   await putRoom(updated);
   await syncBillAfterRoomSave(code, updated);
-  state.toast = isRoomVacant(updated)
-    ? `${code} disimpan (kosong)`
-    : `Data ${code} disimpan`;
+  showToast(isRoomVacant(updated) ? `${code} disimpan (kosong)` : `Data ${code} disimpan`);
   const setup = await getMeta('setupComplete');
   if (setup?.value !== true) navigate('#/setup');
   else navigate(`#/kamar/${code}`);
@@ -367,9 +376,7 @@ function bindEvents() {
         renderOverlay(overlayEl, state);
         refreshTailwindStyles();
       } catch (err) {
-        state.toast = err.message || 'Gagal memproses foto';
-        renderOverlay(overlayEl, state);
-        refreshTailwindStyles();
+        showToast(err.message || 'Gagal memproses foto');
       }
       proofInput.value = '';
       return;
@@ -381,12 +388,11 @@ function bindEvents() {
       .text()
       .then((text) => importSnapshot(JSON.parse(text)))
       .then(() => {
-        state.toast = 'Backup berhasil diimpor';
+        showToast('Backup berhasil diimpor');
         navigate('#/');
       })
       .catch(() => {
-        state.toast = 'Gagal impor backup';
-        renderOverlay(overlayEl, state);
+        showToast('Gagal impor backup');
       });
     input.value = '';
   });

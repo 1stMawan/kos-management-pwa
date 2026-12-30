@@ -80,12 +80,7 @@ export async function completeMarkPaid(code, payload, state) {
   bill.proofImage = payload.proofImage || bill.proofImage || null;
   await putBill(bill);
   state.markPaid = null;
-  state.toast = bill.proofThumb
-    ? `${code} lunas — bukti tersimpan`
-    : `${code} ditandai lunas`;
-  setTimeout(() => {
-    state.toast = null;
-  }, 2400);
+  return bill.proofThumb ? `${code} lunas — bukti tersimpan` : `${code} ditandai lunas`;
 }
 
 export async function openAttachProofSheet(billIdStr) {
@@ -119,10 +114,7 @@ export async function saveAttachedProof(payload, state) {
   if (payload.proofImage) bill.proofImage = payload.proofImage;
   await putBill(bill);
   state.attachProof = null;
-  state.toast = 'Bukti transfer disimpan';
-  setTimeout(() => {
-    state.toast = null;
-  }, 2200);
+  return 'Bukti transfer disimpan';
 }
 
 export async function undoMarkPaid(code, state) {
@@ -137,10 +129,7 @@ export async function undoMarkPaid(code, state) {
   bill.paymentRef = null;
   bill.paymentNote = null;
   await putBill(bill);
-  state.toast = `${code} dikembalikan ke belum bayar`;
-  setTimeout(() => {
-    state.toast = null;
-  }, 2200);
+  return `${code} dikembalikan ke belum bayar`;
 }
 
 export async function buildWaReminder(code) {
