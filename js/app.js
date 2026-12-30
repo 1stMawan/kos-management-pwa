@@ -430,6 +430,14 @@ async function boot() {
   else if (!location.hash) location.hash = '#/';
   await render();
   if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    // A new service worker version activated: reload once so the fresh code shows.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !window.__koskuReloading) {
+        window.__koskuReloading = true;
+        location.reload();
+      }
+    });
     try {
       await navigator.serviceWorker.register('./sw.js');
     } catch {
