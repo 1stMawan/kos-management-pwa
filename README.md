@@ -33,8 +33,8 @@ static bundle, serves it once (`curl`) and runs the data-layer flow tests
 mark paid → undo → export backup → wipe → import backup.
 
 Dev-only dependency, no build step: run `npm install` once for `fake-indexeddb`.
-Not covered yet: the UI path in `js/app.js` (`syncBillAfterRoomSave` is DOM-coupled
-and cannot be imported headless).
+The save-room-form → bill sync path lives in `js/bill-sync.js` and is covered by
+`tests/bill-sync.test.mjs`.
 
 ## Deploy (static hosting)
 

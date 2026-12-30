@@ -8,15 +8,11 @@ import {
   getRoom,
   getBill,
   putRoom,
-  putBill,
   exportSnapshot,
   importSnapshot,
   clearAllData,
-  deleteBillsForRoom,
 } from './db.js';
 import {
-  billId,
-  dueDateForPeriod,
   periodKey,
   escapeHtml,
   formatPaidDateTime,
@@ -33,6 +29,7 @@ import {
 } from './actions.js';
 import { prepareProofImages } from './media.js';
 import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
+import { syncBillAfterRoomSave } from './bill-sync.js';
 import {
   renderDashboard,
   renderHistory,
@@ -90,40 +87,6 @@ function showToast(message, duration = 2400) {
 function refreshTailwindStyles() {
   if (typeof tailwind !== 'undefined' && typeof tailwind.refresh === 'function') {
     tailwind.refresh();
-  }
-}
-
-async function syncBillAfterRoomSave(code, room) {
-  if (isRoomVacant(room)) {
-    await deleteBillsForRoom(code);
-    return;
-  }
-  const now = new Date();
-  const period = periodKey(now.getFullYear(), now.getMonth());
-  const id = billId(code, period);
-  let bill = await getBill(id);
-  const dueIso = dueDateForPeriod(now.getFullYear(), now.getMonth(), room.dueDay).toISOString();
-  if (!bill) {
-    await putBill({
-      id,
-      roomCode: code,
-      period,
-      amount: room.rent,
-      dueDate: dueIso,
-      status: 'unpaid',
-      paidAt: null,
-      proofThumb: null,
-      proofImage: null,
-      paymentMethod: null,
-      paymentRef: null,
-      paymentNote: null,
-    });
-    return;
-  }
-  if (bill.status === 'unpaid') {
-    bill.amount = room.rent;
-    bill.dueDate = dueIso;
-    await putBill(bill);
   }
 }
 
