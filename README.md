@@ -2,6 +2,8 @@
 
 Offline-first boarding house billing PWA (10 rooms). Data is stored in **IndexedDB** on the device.
 
+**Live:** https://1stmawan.github.io/kos-management-pwa/
+
 ## Features
 
 - **First run wizard** — 10 empty rooms (`K01`–`K10`), set rent and due day per room, then go to the dashboard.
@@ -21,7 +23,9 @@ Open `http://127.0.0.1:8787` (or the LAN URL shown) on a phone/Safari for PWA in
 
 ## Deploy (static hosting)
 
-Upload the repo root (`index.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `js/`) to any static host with **HTTPS** (Cloudflare Pages, Netlify, GitHub Pages, etc.).
+Live on **GitHub Pages** (repo `1stMawan/kos-management-pwa`, branch `master`, root). Pushes to `master` deploy automatically.
+
+The repo root (`index.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `js/`) also works on any static host with **HTTPS** (Cloudflare Pages, Netlify, Vercel). All paths are relative so subpath hosting works.
 
 ### iPhone install
 
