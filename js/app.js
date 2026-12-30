@@ -30,6 +30,15 @@ import {
 import { prepareProofImages } from './media.js';
 import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
 import { syncBillAfterRoomSave } from './bill-sync.js';
+import { MAX_BACKUP_BYTES } from './backup.js';
+import {
+  checkBackupSize,
+  planImport,
+  importSuccessMessage,
+  exportToastMessage,
+  exportedAtLabel,
+  formatBytes,
+} from './import-flow.js';
 import {
   renderDashboard,
   renderHistory,
@@ -50,6 +59,7 @@ const state = {
   markPaid: null,
   attachProof: null,
   proof: null,
+  importConfirm: null,
   toast: null,
 };
 
@@ -299,10 +309,37 @@ async function handleClick(event) {
     }
     return;
   }
+  if (action === 'close-import-confirm') {
+    state.importConfirm = null;
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
+    return;
+  }
+  if (action === 'confirm-import') {
+    // Only a plan that already passed validation is ever stored in state.importConfirm.
+    const pending = state.importConfirm;
+    state.importConfirm = null;
+    if (!pending?.data) {
+      renderOverlay(overlayEl, state);
+      refreshTailwindStyles();
+      return;
+    }
+    try {
+      await importSnapshot(pending.data);
+      showToast(importSuccessMessage(pending.summary));
+      navigate('#/');
+      await render();
+    } catch (err) {
+      console.error('import failed', err);
+      showToast(`Gagal menyimpan backup: ${err?.message || 'error'}`, 5000);
+    }
+    return;
+  }
   if (action === 'export-data') {
     try {
       const data = await exportSnapshot();
       const json = JSON.stringify(data, null, 2);
+      const size = new Blob([json], { type: 'application/json' }).size;
       const name = `dahlia-kost-backup-${new Date().toISOString().slice(0, 10)}.json`;
       const file = new File([json], name, { type: 'application/json' });
 
@@ -310,7 +347,7 @@ async function handleClick(event) {
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
-          showToast('Backup dibagikan');
+          showToast(exportToastMessage(size, { shared: true }));
           return;
         } catch (err) {
           if (err?.name === 'AbortError') return; // user cancelled — not an error
@@ -327,7 +364,7 @@ async function handleClick(event) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      showToast('Backup diunduh — cek folder unduhan');
+      showToast(exportToastMessage(size), size > MAX_BACKUP_BYTES ? 6000 : undefined);
     } catch (err) {
       console.error('export failed', err);
       showToast(`Gagal mengekspor: ${err?.message || 'unknown'}`);
@@ -378,18 +415,46 @@ function bindEvents() {
     const input = e.target.closest('[data-action="import-file"]');
     if (!input?.files?.[0]) return;
     const file = input.files[0];
-    file
-      .text()
-      .then((text) => importSnapshot(JSON.parse(text)))
-      .then(() => {
-        showToast('Backup berhasil diimpor');
-        navigate('#/');
-      })
-      .catch((err) => {
-        console.error('import failed', err);
-        showToast(`Gagal impor: ${err?.name || 'Error'}`);
-      });
+    // Clear the picker first so choosing the same file again still fires `change`.
     input.value = '';
+
+    // 1. Reject oversized files before reading or parsing anything.
+    const sizeCheck = checkBackupSize(file.size);
+    if (!sizeCheck.ok) {
+      console.error('import rejected', sizeCheck.code);
+      showToast(sizeCheck.message, 5000);
+      return;
+    }
+
+    // 2. Read the raw text, then parse + validate. Failures never reach importSnapshot().
+    let text;
+    try {
+      text = await file.text();
+    } catch (err) {
+      console.error('import read failed', err);
+      showToast('File backup tidak bisa dibaca dari perangkat ini.', 5000);
+      return;
+    }
+    const plan = planImport({ text, size: file.size });
+    if (!plan.ok) {
+      console.error('import rejected', plan.code);
+      showToast(plan.message, 5000);
+      return;
+    }
+
+    // 3. Valid backup: show the summary and wait for an explicit confirm.
+    const summary = plan.summary || {};
+    state.importConfirm = {
+      fileName: file.name,
+      sizeLabel: formatBytes(file.size),
+      exportedAtLabel: exportedAtLabel(summary.exportedAt),
+      roomCount: summary.roomCount ?? 0,
+      billCount: summary.billCount ?? 0,
+      summary,
+      data: plan.data,
+    };
+    renderOverlay(overlayEl, state);
+    refreshTailwindStyles();
   });
   window.addEventListener('hashchange', () => render());
 }
