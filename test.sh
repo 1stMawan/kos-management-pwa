@@ -61,7 +61,10 @@ else
   PASS=$((PASS + T_PASS)); FAIL=$((FAIL + T_FAIL))
   if [ "$T_FAIL" -gt 0 ] || [ "$T_PASS" -eq 0 ]; then
     echo "FAIL - flow tests: ${T_PASS} pass / ${T_FAIL} fail"
-    grep -E '^not ok ' <<<"$TAP" | sed 's/^/       /'
+    # Print the failing test block (name + YAML diagnostic), capped at 25 lines
+    while read -r ln; do
+      sed -n "${ln},$((ln + 25))p" <<<"$TAP" | sed 's/^/       /'
+    done < <(grep -n '^not ok ' <<<"$TAP" | cut -d: -f1)
   elif [ "$T_PASS" -lt "$FLOW_FLOOR" ]; then
     FAIL=$((FAIL + 1))
     echo "FAIL - flow tests: ${T_PASS} passed, below floor ${FLOW_FLOOR} (a test was removed; raise the floor when adding)"

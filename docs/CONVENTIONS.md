@@ -86,6 +86,16 @@ scripts/smoke.sh  # post-deploy smoke against the live Pages site
   gate lines pasted verbatim.
 - Do not edit `docs/CONVENTIONS.md` or `docs/contract.md` unless the card says so.
 
+## When a card blocks while holding an open PR
+
+- `unblock` does **not** re-wake a worker whose card carries an open PR URL in a recent
+  comment (`respawn_guarded: active_pr`, 24 h window). Commenting does not lift it either.
+- `request-changes` from the reviewer does: `changes_requested` is a handoff event and wakes
+  the worker on the same branch/PR. `assigned` (reassign) and `review_reopened` also lift it.
+- Lead takeover is fine when the fix is <= 1 file and the answer is already known: edit in
+  the worker's worktree, push to the same branch, record it in a card comment.
+- Never open a second card or a second PR for the same fix.
+
 ## Done means
 
 - gate green with both lines quoted, **PR merged by the lead inside the review run**, and the
