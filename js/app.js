@@ -337,15 +337,38 @@ async function handleClick(event) {
     return;
   }
   if (action === 'export-data') {
-    const data = await exportSnapshot();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kosku-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Backup diunduh');
+    try {
+      const data = await exportSnapshot();
+      const json = JSON.stringify(data, null, 2);
+      const name = `dahlia-kost-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const file = new File([json], name, { type: 'application/json' });
+
+      // iOS/standalone PWA: prefer the share sheet so the backup lands in Files/iCloud.
+      if (navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
+          showToast('Backup dibagikan');
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') return; // user cancelled — not an error
+          // otherwise fall through to the download below
+        }
+      }
+
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showToast('Backup diunduh — cek folder unduhan');
+    } catch (err) {
+      console.error('export failed', err);
+      showToast(`Gagal mengekspor: ${err?.message || 'unknown'}`);
+    }
   }
 }
 

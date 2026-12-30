@@ -92,14 +92,19 @@ export async function getBillsForRoom(roomCode) {
 }
 
 export async function exportSnapshot() {
-  const [rooms, t] = await Promise.all([getAllRooms(), tx(['bills'])]);
-  const bills = await requestToPromise(t.objectStore('bills').getAll());
-  const seeded = await getMeta('seeded');
+  // All reads must happen inside ONE transaction: awaiting another helper (which opens
+  // its own tx) would auto-commit this one and throw InvalidStateError on later use.
+  const t = await tx(['rooms', 'bills', 'meta']);
+  const [rooms, bills, seeded] = await Promise.all([
+    requestToPromise(t.objectStore('rooms').getAll()),
+    requestToPromise(t.objectStore('bills').getAll()),
+    requestToPromise(t.objectStore('meta').get('seeded')),
+  ]);
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
     seeded: seeded?.value ?? false,
-    rooms,
+    rooms: rooms.sort((a, b) => a.code.localeCompare(b.code)),
     bills,
   };
 }
