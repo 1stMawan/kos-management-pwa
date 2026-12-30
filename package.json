@@ -1,0 +1,12 @@
+{
+  "name": "dahlia-kost",
+  "private": true,
+  "type": "module",
+  "description": "Dahlia Kost - offline boarding-house billing PWA (no build step)",
+  "scripts": {
+    "test": "node --test --test-reporter=tap tests/"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9"
+  }
+}
