@@ -3,5 +3,15 @@
   "workspace": "worktree:/home/mawan/kos-management-pwa",
   "reviewer": "techlead",
   "verify": "./test.sh",
-  "smoke": "scripts/smoke.sh"
+  "smoke": "scripts/smoke.sh",
+  "notify": {
+    "platform": "discord",
+    "chat_id": "1587789880648540294",
+    "thread_id": "1587789880648540294",
+    "user_id": "339049077490712577",
+    "chat_type": "thread",
+    "notifier_profile": "default",
+    "delivery_mode": "notify+wake",
+    "delivery_metadata": "{\"chat_type\":\"thread\",\"guild_id\":\"973503235329503264\",\"parent_chat_id\":\"1587789843050537160\"}"
+  }
 }
