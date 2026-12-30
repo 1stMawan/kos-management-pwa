@@ -1,0 +1,83 @@
+# Conventions — Dahlia Kost PWA
+
+Read this before your first card. It is the short version of how the code in this repo
+is written and how a change gets accepted.
+
+## What the app is
+
+Offline-first boarding-house billing PWA for 10 rooms. Data lives in IndexedDB on the
+phone. Static files only — hosted on GitHub Pages at
+`https://1stmawan.github.io/kos-management-pwa/` (repo `1stMawan/kos-management-pwa`,
+branch `master`, root). One user (the owner), iPhone Safari, standalone PWA.
+
+## No build step — do not add one
+
+- No framework, no bundler, no TypeScript, no transpiler. Plain ES modules loaded by
+  `<script type="module" src="js/app.js">`.
+- No new runtime dependencies. `package.json` `devDependencies` exist only for tests
+  (`fake-indexeddb`); `node_modules/` is gitignored and never shipped.
+- All paths relative (`./js/...`, `icons/...`) so subpath hosting keeps working.
+- Tailwind comes from the CDN plus `js/tailwind-config.js`; fonts and Material Symbols
+  come from Google. Do not add another CDN.
+
+## Language
+
+- Code, comments, identifiers, commit messages, test names: **English**.
+- Anything the user reads — labels, toasts, buttons, WA reminder text, dates — **Indonesian**.
+  Dates use the Indonesian month names in `js/utils.js`; money uses `formatRupiah`.
+
+## Code style
+
+- Small exported functions, no classes, no state outside the `state` object in `js/app.js`.
+- `js/app.js` is the only DOM-bound module (it reads `document.getElementById` at import).
+  Anything that should be unit-tested must live in a module that imports cleanly — see
+  `js/room-model.js`, `js/utils.js`, `js/actions.js`, `js/seed.js`, `js/db.js`.
+- Render code lives in `js/render.js` / `js/render-setup.js` and returns HTML strings;
+  overlays live in `renderOverlay`. Do not put business rules in render code.
+- iOS safe area: use the `safe-top` / `safe-bottom` classes (they already beat Tailwind's
+  padding). Do not replace them with plain `pt-*` / `pb-*`.
+- Toasts go through the single `showToast` helper; do not add a second toast mechanism.
+
+## Data
+
+The IndexedDB shape is a contract: see `docs/contract.md`. A change that adds, renames or
+retypes a field needs its contract section updated in the same PR, and a `DB_VERSION` bump
+when an existing on-device database needs migrating. Never break an existing export file.
+
+## Service worker
+
+`sw.js` precaches the shell under `const CACHE = 'kosku-cache-<n>'`. Bump that number in any
+PR that adds or removes a precached file, and add new files to `PRECACHE`.
+
+## Gate — what "tested" means here
+
+```bash
+npm install     # once per checkout: fake-indexeddb (dev only)
+./test.sh       # verify: static files + served bundle + flow tests
+scripts/smoke.sh  # post-deploy smoke against the live Pages site
+```
+
+- `./test.sh` last lines: `test.sh: N pass / M fail` and `flow tests: N passed`.
+  Exit code 0 only when every check passes.
+- Quote **both** lines in your card / PR. "29 pass" alone is an overclaim: 20 of those
+  checks are file-exists and served-bundle checks, only the flow tests test behaviour.
+- New behaviour needs a flow test in `tests/` (same file or a new `*.test.mjs`).
+  Do not weaken or delete an existing test to make a green run; say so in the PR if you
+  think a test is wrong.
+
+## Git and review
+
+- `master` is protected by repository ruleset `protect-master-pr-only`: PR required,
+  no direct push, no force push, no branch delete. Every push to `master` deploys Pages.
+- One worktree per card (`workspace: worktree:/home/mawan/kos-management-pwa`): never
+  work in a shared checkout while another worker is in it.
+- Branch off `origin/master`, one branch per card; PR into `master`; the lead merges
+  (`gh pr merge --squash`). Do not merge your own PR.
+- PR body, **first line**: `cycle: t_xxxx` (the card id). Then what changed and the two
+  gate lines pasted verbatim.
+- Do not edit `docs/CONVENTIONS.md` or `docs/contract.md` unless the card says so.
+
+## Done means
+
+- gate green with both lines quoted, PR merged by the lead, and the card updated with the
+  PR number and the gate output.
