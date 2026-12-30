@@ -344,7 +344,7 @@ export async function renderKelola(appEl) {
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-sm">
         <p class="font-body text-body-sm text-on-surface-variant">Backup JSON ke Files/iCloud. Saat tandai lunas, foto bukti tersimpan di HP (IndexedDB).</p>
         <button type="button" data-action="export-data" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Ekspor Backup</button>
-        <label class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-center font-label text-label-lg cursor-pointer">Impor Backup<input type="file" accept="application/json" data-action="import-file" class="hidden" /></label>
+        <label class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-center font-label text-label-lg cursor-pointer">Impor Backup<input type="file" accept=".json,application/json" data-action="import-file" class="hidden" /></label>
         <button type="button" data-action="reset-empty-rooms" class="w-full py-md rounded border border-outline-variant text-warning font-label text-label-lg">Reset ke 10 kamar kosong</button>
         <p class="font-body text-body-sm text-on-surface-variant">Hapus data demo/tagihan lama di HP ini (ekspor backup dulu kalau perlu).</p>
       </section>
@@ -402,6 +402,23 @@ export function renderOverlay(overlayEl, state) {
             <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
           <button type="button" data-action="confirm-attach-proof" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan</button>
         </form>
+      </div></div>`;
+  }
+  if (state.importConfirm) {
+    const c = state.importConfirm;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-import-confirm">
+      <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Impor backup?</h2><button type="button" data-action="close-import-confirm" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <p class="font-body text-body-sm text-on-surface-variant">Semua kamar dan tagihan di HP ini akan diganti dengan isi file backup.</p>
+        <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs font-body text-body-md">
+          <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Kamar</span><span class="font-mono tabular-nums">${c.roomCount}</span></div>
+          <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Tagihan</span><span class="font-mono tabular-nums">${c.billCount}</span></div>
+          <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Dibuat</span><span class="font-mono text-mono-sm">${escapeHtml(c.exportedAtLabel)}</span></div>
+          <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Ukuran file</span><span class="font-mono tabular-nums">${escapeHtml(c.sizeLabel)}</span></div>
+          <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Nama file</span><span class="font-mono text-mono-sm truncate">${escapeHtml(c.fileName || '-')}</span></div>
+        </div>
+        <button type="button" data-action="confirm-import" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Impor &amp; ganti data</button>
+        <button type="button" data-action="close-import-confirm" class="w-full py-md rounded border border-outline-variant font-label text-label-lg">Batal</button>
       </div></div>`;
   }
   if (state.wa) {
