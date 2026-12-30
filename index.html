@@ -28,7 +28,7 @@
     }
     [hidden] { display: none !important; }
     /* Must beat Tailwind pt-lg / py-md (Tailwind CDN injects styles after this block). */
-    .safe-top { padding-top: max(16px, env(safe-area-inset-top)) !important; }
+    .safe-top { padding-top: max(16px, var(--safe-top-fallback, 0px), env(safe-area-inset-top)) !important; }
     .safe-bottom { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
     html, body { background-color: #0C1511; }

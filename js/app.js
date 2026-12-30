@@ -393,7 +393,30 @@ function bindEvents() {
   window.addEventListener('hashchange', () => render());
 }
 
+/**
+ * iOS standalone web apps can report env(safe-area-inset-top) = 0 in some
+ * browser/OS combinations while the status bar still overlaps the page.
+ * If we are standalone and the inset measures near zero, fall back to a
+ * safe top padding (48px) so header buttons stay clickable.
+ */
+function applySafeAreaFallback() {
+  const standalone =
+    window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches;
+  if (!standalone) return;
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  const inset = probe.getBoundingClientRect().height;
+  probe.remove();
+  if (inset < 20) {
+    document.documentElement.style.setProperty('--safe-top-fallback', '48px');
+  }
+}
+
 async function boot() {
+  applySafeAreaFallback();
   await ensureSeeded();
   bindEvents();
   const setup = await getMeta('setupComplete');
