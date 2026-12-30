@@ -48,10 +48,12 @@ function describeErrors(errors) {
     : [];
   const code = list[0]?.code || 'UNKNOWN';
   const title = IMPORT_ERROR_TITLES[code] || 'Backup tidak valid';
+  // errors[].message is already a full Indonesian sentence per code; the title is the
+  // fallback when a validator ever returns a bare code.
   const details = list.map((e) => String(e.message || '').trim()).filter(Boolean);
   const shown = details.slice(0, 2).join(' ');
   const rest = details.length > 2 ? ` (+${details.length - 2} masalah lain)` : '';
-  return { code, message: shown ? `${title}: ${shown}${rest}` : `${title}.` };
+  return { code, message: shown ? `${shown}${rest}` : `${title}.` };
 }
 
 /**
