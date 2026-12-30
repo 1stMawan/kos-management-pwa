@@ -1,0 +1,176 @@
+/**
+ * Backup snapshot validation — pure ES module, no DOM and no IndexedDB.
+ * Lets the import flow check a file before anything touches the database.
+ *
+ * Error codes are a closed set: NOT_JSON, NOT_OBJECT, MISSING_ARRAYS,
+ * UNSUPPORTED_VERSION, ROOM_INVALID, ROOM_DUPLICATE, BILL_INVALID,
+ * BILL_DUPLICATE, BILL_ORPHAN.
+ * Every message is user-facing Indonesian; summary is always present.
+ */
+
+export const BACKUP_VERSION = 1;
+export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+
+function makeError(code, message) {
+  return { code, message };
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function emptySummary() {
+  return { version: null, exportedAt: null, roomCount: 0, billCount: 0 };
+}
+
+function summarize(data) {
+  if (!isPlainObject(data)) return emptySummary();
+  const version =
+    typeof data.version === 'number' && Number.isFinite(data.version) ? data.version : null;
+  const exportedAt = isNonEmptyString(data.exportedAt) ? data.exportedAt : null;
+  return {
+    version,
+    exportedAt,
+    roomCount: Array.isArray(data.rooms) ? data.rooms.length : 0,
+    billCount: Array.isArray(data.bills) ? data.bills.length : 0,
+  };
+}
+
+/**
+ * Validate a parsed backup snapshot object.
+ * @param {unknown} data result of JSON.parse (already an object)
+ * @returns {{ ok: boolean, errors: {code: string, message: string}[], summary: {version: number|null, exportedAt: string|null, roomCount: number, billCount: number} }}
+ */
+export function validateSnapshot(data) {
+  if (!isPlainObject(data)) {
+    return {
+      ok: false,
+      errors: [makeError('NOT_OBJECT', 'Isi backup tidak dikenali: data utama harus berupa objek.')],
+      summary: emptySummary(),
+    };
+  }
+
+  const errors = [];
+  const summary = summarize(data);
+  const roomsOk = Array.isArray(data.rooms);
+  const billsOk = Array.isArray(data.bills);
+
+  if (!roomsOk || !billsOk) {
+    errors.push(
+      makeError(
+        'MISSING_ARRAYS',
+        'Struktur backup tidak lengkap: daftar kamar (rooms) dan tagihan (bills) harus berupa array.',
+      ),
+    );
+  }
+
+  if (data.version !== BACKUP_VERSION) {
+    const shown = data.version === undefined ? 'tidak ada' : String(data.version);
+    errors.push(
+      makeError(
+        'UNSUPPORTED_VERSION',
+        `Versi backup tidak didukung (versi ${shown}); versi yang didukung: ${BACKUP_VERSION}.`,
+      ),
+    );
+  }
+
+  const roomCodes = new Set();
+  if (roomsOk) {
+    data.rooms.forEach((room, index) => {
+      if (!isPlainObject(room) || !isNonEmptyString(room.code)) {
+        errors.push(
+          makeError(
+            'ROOM_INVALID',
+            `Data kamar ke-${index + 1} tidak valid: kode kamar (code) wajib diisi.`,
+          ),
+        );
+        return;
+      }
+      const code = room.code.trim();
+      if (roomCodes.has(code)) {
+        errors.push(
+          makeError('ROOM_DUPLICATE', `Kode kamar "${code}" muncul lebih dari sekali di backup.`),
+        );
+        return;
+      }
+      roomCodes.add(code);
+    });
+  }
+
+  if (billsOk) {
+    const billIds = new Set();
+    data.bills.forEach((bill, index) => {
+      if (!isPlainObject(bill) || !isNonEmptyString(bill.id) || !isNonEmptyString(bill.roomCode)) {
+        errors.push(
+          makeError(
+            'BILL_INVALID',
+            `Data tagihan ke-${index + 1} tidak valid: id dan kode kamar (roomCode) wajib diisi.`,
+          ),
+        );
+        return;
+      }
+      const id = bill.id.trim();
+      const roomCode = bill.roomCode.trim();
+      if (billIds.has(id)) {
+        errors.push(
+          makeError('BILL_DUPLICATE', `ID tagihan "${id}" muncul lebih dari sekali di backup.`),
+        );
+      } else {
+        billIds.add(id);
+      }
+      if (roomsOk && !roomCodes.has(roomCode)) {
+        errors.push(
+          makeError(
+            'BILL_ORPHAN',
+            `Tagihan "${id}" merujuk kamar "${roomCode}" yang tidak ada di daftar kamar.`,
+          ),
+        );
+      }
+    });
+  }
+
+  return { ok: errors.length === 0, errors, summary };
+}
+
+/**
+ * Parse raw backup file text and validate it in one step.
+ * @param {string} text raw file contents
+ * @returns {{ ok: boolean, errors: {code: string, message: string}[], data: object|null, summary: {version: number|null, exportedAt: string|null, roomCount: number, billCount: number} }}
+ */
+export function parseBackupText(text) {
+  if (typeof text !== 'string') {
+    return {
+      ok: false,
+      errors: [makeError('NOT_JSON', 'File tidak berisi teks JSON yang bisa dibaca.')],
+      data: null,
+      summary: emptySummary(),
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return {
+      ok: false,
+      errors: [
+        makeError(
+          'NOT_JSON',
+          'File bukan JSON yang valid — mungkin rusak atau terpotong. Coba ekspor ulang backup.',
+        ),
+      ],
+      data: null,
+      summary: emptySummary(),
+    };
+  }
+
+  const result = validateSnapshot(parsed);
+  if (!result.ok) {
+    return { ok: false, errors: result.errors, data: null, summary: result.summary };
+  }
+  return { ok: true, errors: [], data: parsed, summary: result.summary };
+}
