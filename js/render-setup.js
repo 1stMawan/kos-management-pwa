@@ -28,7 +28,7 @@ export async function renderSetup(appEl) {
       <div class="flex items-center gap-sm mb-md">
         <div class="w-9 h-9 rounded bg-primary text-on-primary flex items-center justify-center"><span class="material-symbols-outlined">home_work</span></div>
         <div>
-          <h1 class="font-headline text-headline-md">Setup KosKu</h1>
+          <h1 class="font-headline text-headline-md">Setup Dahlia Kost</h1>
           <p class="font-body text-body-sm text-on-surface-variant">10 kamar siap diisi — tanpa data demo</p>
         </div>
       </div>

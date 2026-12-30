@@ -8,7 +8,7 @@ export function shellHeader({ tab, subtitle }) {
       <div class="flex items-center justify-between gap-md">
         <div class="flex items-center gap-sm">
           <div class="w-9 h-9 rounded bg-primary text-on-primary flex items-center justify-center"><span class="material-symbols-outlined text-headline-md">home_work</span></div>
-          <div><h1 class="font-headline text-headline-md text-on-surface">KosKu</h1><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(subtitle)}</p></div>
+          <div><h1 class="font-headline text-headline-md text-on-surface">Dahlia Kost</h1><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(subtitle)}</p></div>
         </div>
         <button type="button" data-action="open-kelola" aria-label="Pengaturan" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest"><span class="material-symbols-outlined">tune</span></button>
       </div>

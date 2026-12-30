@@ -27,10 +27,10 @@ trap cleanup EXIT
 
 sleep 0.4
 body="$(curl -fsS "http://127.0.0.1:${PORT}/index.html")"
-echo "$body" | grep -q 'KosKu'
+echo "$body" | grep -q 'Dahlia Kost'
 echo "$body" | grep -q 'js/app.js'
 
-curl -fsS "http://127.0.0.1:${PORT}/manifest.webmanifest" | grep -q KosKu
+curl -fsS "http://127.0.0.1:${PORT}/manifest.webmanifest" | grep -q 'Dahlia Kost'
 curl -fsS "http://127.0.0.1:${PORT}/js/app.js" | grep -q 'completeSetupWizard'
 curl -fsS "http://127.0.0.1:${PORT}/js/room-model.js" | grep -q 'isRoomVacant'
 curl -fsS "http://127.0.0.1:${PORT}/js/render.js" | grep -q 'vacantCard'
