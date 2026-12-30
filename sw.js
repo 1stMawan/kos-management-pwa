@@ -1,4 +1,4 @@
-const CACHE = 'kosku-cache-v9';
+const CACHE = 'kosku-cache-v10';
 
 // Relative paths so the app works under a subpath (e.g. GitHub Pages /repo/).
 const PRECACHE = [
