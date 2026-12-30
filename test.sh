@@ -54,7 +54,7 @@ if ! command -v node >/dev/null 2>&1; then
 elif [ ! -d node_modules/fake-indexeddb ]; then
   bad "flow tests: dev dependency missing (run: npm install)"
 else
-  TAP="$(node --test --test-reporter=tap tests/ 2>&1)"
+  TAP="$(node --test --test-reporter=tap tests/*.test.mjs 2>&1)"
   T_PASS="$(grep -E '^# pass [0-9]+$' <<<"$TAP" | tail -1 | awk '{print $3}')"
   T_FAIL="$(grep -E '^# fail [0-9]+$' <<<"$TAP" | tail -1 | awk '{print $3}')"
   T_PASS="${T_PASS:-0}"; T_FAIL="${T_FAIL:-0}"
