@@ -11,9 +11,13 @@ import { createDefaultRooms, isRoomVacant } from './room-model.js';
 
 /** First launch: 10 empty rooms, no demo tenants or fake bills. */
 export async function ensureSeeded() {
+  const seeded = await getMeta('seeded');
   const setup = await getMeta('setupComplete');
   const rooms = await getAllRooms();
-  if (setup?.value === true && rooms.length >= 10) return;
+  // Imported data is complete: never overwrite it with the default rooms, even when
+  // the backup holds fewer than 10 rooms.
+  if (seeded?.value === true) return;
+  if (setup?.value === true && rooms.length > 0) return;
 
   if (rooms.length < 10) {
     for (const room of createDefaultRooms(10)) {
