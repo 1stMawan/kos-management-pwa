@@ -51,7 +51,9 @@ migration, and never break an older export file.
 ## Invariants
 
 1. Bills exist only for rooms that are not vacant; a vacant room has **no** bill for the
-   current period.
+   current period. Bills already stored for past periods of a room that later became
+   vacant stay (stored debt — "Aturan tagihan" §3) and can still be marked paid by bill id;
+   a vacant room never gets a **new** bill.
 2. At most one bill per room per period, id `${code}_${period}`.
 3. `amount` and `dueDate` are derived from the room (`rent`, `dueDay`) when the bill is
    created; re-running the monthly pass must not overwrite a `paid` bill.
@@ -61,7 +63,10 @@ migration, and never break an older export file.
    mark-paid. Undo clears all six back to unpaid/null. Both work for **any stored bill id**
    (`completeMarkPaidBill` / `undoMarkPaidBill`), not only the current period, so a missed
    or late payment can be settled later. Marking an already `paid` bill paid again and
-   undoing a bill that is not `paid` are refused without writing anything.
+   undoing a bill that is not `paid` are refused without writing anything. Opening the
+   current-period mark-paid sheet (`openMarkPaidSheet` via `getOrCreateCurrentBill`)
+   creates and persists the current period's unpaid bill when it was missing (nothing for
+   a vacant room); the bill-id path never creates a bill.
 5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills}` — rooms
    sorted by `code`, reads inside one transaction.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
@@ -76,8 +81,13 @@ migration, and never break an older export file.
 
 The owner's billing rules (2026-12-31):
 
-1. **Only occupied months have bills.** A vacant month has no bill, and a vacant room never
-   gets one (the monthly pass, mark-paid and the backfill all refuse a vacant room).
+1. **Only occupied months have bills.** A vacant room never gets a **new** bill: the
+   monthly pass (`ensureBillsForCurrentPeriod`), the current-period mark-paid path
+   (`openMarkPaidSheet` / `completeMarkPaid` via `getOrCreateCurrentBill`) and the backfill
+   all refuse a vacant room and write nothing for it. Bills already stored for past periods
+   of a room that later became vacant are **kept** (stored debt): the bill-id path
+   (`openMarkPaidBill` / `completeMarkPaidBill` / `undoMarkPaidBill`) only ever operates on
+   an existing stored bill, so it still settles that debt — see §3.
 2. **Vacating a room keeps payment history.** Saving a room vacant deletes only the current
    period's **unpaid** bill; paid bills and past periods stay (`js/bill-sync.js`).
 3. **Late payment.** The owner can mark any past unpaid bill as paid with method, ref, proof
@@ -89,7 +99,15 @@ The owner's billing rules (2026-12-31):
    with `error: 'Tagihan tidak ditemukan'` or `'Tagihan sudah lunas'` (no write) otherwise.
    `undoMarkPaidBill` returns the same envelope, with `error: 'Tagihan belum lunas'` when the
    bill is not paid. Marking paid never changes `amount`. A past bill can still be settled
-   after the room is vacated — it is stored debt.
+   after the room is vacated — it is stored debt, and the bill-id path needs only the stored
+   bill, not a non-vacant room. The bill-id functions never create a bill and never touch
+   `amount`, `dueDate`, `period` or `tenantName`.
+   **Stored-data note (current-period path):** opening the current-period mark-paid sheet
+   (`openMarkPaidSheet`) calls `getOrCreateCurrentBill`, which **creates and persists
+   (`putBill`) the period's unpaid bill** when the room is non-vacant and the bill is
+   missing. So merely opening that sheet writes a bill row (earlier builds wrote nothing
+   until `completeMarkPaid`); for a vacant room it returns `null` and writes nothing.
+   `completeMarkPaid` uses the same helper (same create-then-pay behaviour).
 4. **Backfill missing bills ("buat tagihan terlewat").** `js/backfill.js` creates the missing
    bills of one room for an inclusive `YYYY-MM` range (`startPeriod <= endPeriod`, at most
    `MAX_BACKFILL_MONTHS = 24` months, never a month after the current one). Never automatic:
@@ -187,7 +205,8 @@ exact record to store. `applyAdvancePayment` writes the non-skip actions.
 ## Covered by `tests/flow.test.mjs` (9 flow tests)
 
 seed 10 empty rooms → occupy a room → setup creates the bill with rent + due date →
-vacant room has no bill and mark-paid refuses it → mark paid stores method/ref/proof →
+vacant room has no bill and the current-period mark-paid refuses it → mark paid stores
+method/ref/proof →
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
