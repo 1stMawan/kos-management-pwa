@@ -11,6 +11,7 @@ import {
 } from './utils.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 import { applyAdvancePayment } from './advance.js';
+import { applyBackfill } from './backfill.js';
 
 export const PAYMENT_METHODS = [
   'Transfer BCA',
@@ -45,17 +46,18 @@ async function getOrCreateCurrentBill(code) {
       paymentRef: null,
       paymentNote: null,
     };
+    await putBill(bill);
   }
   return { bill, room, period };
 }
 
-export async function openMarkPaidSheet(code) {
-  const ctx = await getOrCreateCurrentBill(code);
-  if (!ctx || ctx.bill.status === 'paid') return null;
-  const { bill, room } = ctx;
+/** Mark-paid sheet state for one bill; the bill id is what the form submits back. */
+function markPaidSheet(bill, room) {
   return {
-    code,
-    tenantName: bill.tenantName || roomDisplayName(room),
+    billId: bill.id,
+    code: bill.roomCode,
+    period: bill.period,
+    tenantName: bill.tenantName || (room ? roomDisplayName(room) : bill.roomCode),
     amount: bill.amount,
     method: 'Transfer BCA',
     paymentRef: '',
@@ -65,10 +67,35 @@ export async function openMarkPaidSheet(code) {
   };
 }
 
-export async function completeMarkPaid(code, payload, state) {
+/** Open the mark-paid sheet for the room's current-period bill (creates it if missing). */
+export async function openMarkPaidSheet(code) {
   const ctx = await getOrCreateCurrentBill(code);
-  if (!ctx) return;
-  const { bill } = ctx;
+  if (!ctx || ctx.bill.status === 'paid') return null;
+  return markPaidSheet(ctx.bill, ctx.room);
+}
+
+/**
+ * Open the mark-paid sheet for any stored bill id (late payment for a past bill).
+ * Returns null when the bill is missing or already paid.
+ */
+export async function openMarkPaidBill(billIdStr) {
+  const bill = await getBill(billIdStr);
+  if (!bill || bill.status === 'paid') return null;
+  const room = await getRoom(bill.roomCode);
+  return markPaidSheet(bill, room);
+}
+
+/**
+ * Mark one stored bill paid (current or past period).
+ * @returns {Promise<{ok: boolean, bill: object|null, message: string|null, error: string|null}>}
+ *   `ok: false` when the bill is missing or already paid — nothing is written then.
+ */
+export async function completeMarkPaidBill(billIdStr, payload = {}, state) {
+  const bill = await getBill(billIdStr);
+  if (!bill) return { ok: false, bill: null, message: null, error: 'Tagihan tidak ditemukan' };
+  if (bill.status === 'paid') {
+    return { ok: false, bill, message: null, error: 'Tagihan sudah lunas' };
+  }
   const now = new Date();
   bill.status = 'paid';
   bill.paidAt = now.toISOString();
@@ -78,11 +105,23 @@ export async function completeMarkPaid(code, payload, state) {
     paymentMethod: bill.paymentMethod,
     paymentRef: bill.paymentRef,
   });
+  // A payment without a new proof keeps the proof already on the bill.
   bill.proofThumb = payload.proofThumb || bill.proofThumb || null;
   bill.proofImage = payload.proofImage || bill.proofImage || null;
   await putBill(bill);
-  state.markPaid = null;
-  return bill.proofThumb ? `${code} lunas — bukti tersimpan` : `${code} ditandai lunas`;
+  if (state) state.markPaid = null;
+  const message = bill.proofThumb
+    ? `${bill.roomCode} lunas — bukti tersimpan`
+    : `${bill.roomCode} ditandai lunas`;
+  return { ok: true, bill, message, error: null };
+}
+
+/** Mark the room's current-period bill paid; returns the toast message or undefined. */
+export async function completeMarkPaid(code, payload, state) {
+  const ctx = await getOrCreateCurrentBill(code);
+  if (!ctx) return undefined;
+  const result = await completeMarkPaidBill(ctx.bill.id, payload, state);
+  return result.ok ? result.message : undefined;
 }
 
 export async function openAttachProofSheet(billIdStr) {
@@ -119,10 +158,17 @@ export async function saveAttachedProof(payload, state) {
   return 'Bukti transfer disimpan';
 }
 
-export async function undoMarkPaid(code, state) {
-  const ctx = await getOrCreateCurrentBill(code);
-  if (!ctx || ctx.bill.status !== 'paid') return;
-  const { bill } = ctx;
+/**
+ * Undo a paid bill of any period: back to unpaid with the six payment fields cleared.
+ * @returns {Promise<{ok: boolean, bill: object|null, message: string|null, error: string|null}>}
+ *   `ok: false` when the bill is missing or not paid — nothing is written then.
+ */
+export async function undoMarkPaidBill(billIdStr) {
+  const bill = await getBill(billIdStr);
+  if (!bill) return { ok: false, bill: null, message: null, error: 'Tagihan tidak ditemukan' };
+  if (bill.status !== 'paid') {
+    return { ok: false, bill, message: null, error: 'Tagihan belum lunas' };
+  }
   bill.status = 'unpaid';
   bill.paidAt = null;
   bill.proofThumb = null;
@@ -131,7 +177,20 @@ export async function undoMarkPaid(code, state) {
   bill.paymentRef = null;
   bill.paymentNote = null;
   await putBill(bill);
-  return `${code} dikembalikan ke belum bayar`;
+  return {
+    ok: true,
+    bill,
+    message: `${bill.roomCode} dikembalikan ke belum bayar`,
+    error: null,
+  };
+}
+
+/** Undo the room's current-period bill; returns the toast message or undefined. */
+export async function undoMarkPaid(code, state) {
+  const now = new Date();
+  const period = periodKey(now.getFullYear(), now.getMonth());
+  const result = await undoMarkPaidBill(billId(code, period));
+  return result.ok ? result.message : undefined;
 }
 
 /**
@@ -142,9 +201,18 @@ export async function advancePayment(payload) {
   return applyAdvancePayment(payload);
 }
 
-/** Action-name -> handler map for string dispatch, e.g. `ACTION_HANDLERS['advance-payment']`. */
+/**
+ * Handler for the `backfill-bills` action ("buat tagihan terlewat"):
+ * payload `{ roomCode, startPeriod, endPeriod }` -> `{ ok, created, skipped, total, months, error }`.
+ */
+export async function backfillBills(payload) {
+  return applyBackfill(payload);
+}
+
+/** Action-name -> handler map for string dispatch, e.g. `ACTION_HANDLERS['backfill-bills']`. */
 export const ACTION_HANDLERS = {
   'advance-payment': advancePayment,
+  'backfill-bills': backfillBills,
 };
 
 export async function buildWaReminder(code) {

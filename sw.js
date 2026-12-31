@@ -1,5 +1,5 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v25 shipped on master (cache bump for the data-integrity release); v26 was the offline shell.
+// v26 shipped on master (offline shell, self-hosted css/fonts); this branch is v27.
 const CACHE = 'kosku-cache-v27';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
@@ -15,6 +15,7 @@ const PRECACHE = [
   './js/app.js',
   './js/advance.js',
   './js/backup.js',
+  './js/backfill.js',
   './js/bill-sync.js',
   './js/import-flow.js',
   './js/db.js',
