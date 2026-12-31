@@ -56,7 +56,12 @@ migration, and never break an older export file.
 3. `amount` and `dueDate` are derived from the room (`rent`, `dueDay`) when the bill is
    created; re-running the monthly pass must not overwrite a `paid` bill.
 4. Marking paid sets `status`, `paidAt`, `paymentMethod`, `paymentRef`, `paymentNote` and
-   keeps/sets `proofThumb` / `proofImage`. Undo clears all six back to unpaid/null.
+   keeps/sets `proofThumb` / `proofImage` (a payment without a new proof keeps the proof
+   already on the bill); `amount`, `dueDate`, `period` and `tenantName` are never changed by
+   mark-paid. Undo clears all six back to unpaid/null. Both work for **any stored bill id**
+   (`completeMarkPaidBill` / `undoMarkPaidBill`), not only the current period, so a missed
+   or late payment can be settled later. Marking an already `paid` bill paid again and
+   undoing a bill that is not `paid` are refused without writing anything.
 5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills}` — rooms
    sorted by `code`, reads inside one transaction.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
@@ -67,17 +72,59 @@ migration, and never break an older export file.
    already paid, writes everything in one transaction (no partial writes) and is
    idempotent — see "Advance payment (bayar lanjut)" below.
 
+## Aturan tagihan
+
+The owner's billing rules (2026-12-31):
+
+1. **Only occupied months have bills.** A vacant month has no bill, and a vacant room never
+   gets one (the monthly pass, mark-paid and the backfill all refuse a vacant room).
+2. **Vacating a room keeps payment history.** Saving a room vacant deletes only the current
+   period's **unpaid** bill; paid bills and past periods stay (`js/bill-sync.js`).
+3. **Late payment.** The owner can mark any past unpaid bill as paid with method, ref, proof
+   and date. `openMarkPaidBill(billId)`, `completeMarkPaidBill(billId, payload, state)` and
+   `undoMarkPaidBill(billId)` in `js/actions.js` take a **bill id** (`K01_2026-10`); the
+   existing code-based `openMarkPaidSheet` / `completeMarkPaid` / `undoMarkPaid` keep working
+   for the current-period flow. `completeMarkPaidBill` returns
+   `{ ok, bill, message, error }`: `ok: true` with the updated bill on success, `ok: false`
+   with `error: 'Tagihan tidak ditemukan'` or `'Tagihan sudah lunas'` (no write) otherwise.
+   `undoMarkPaidBill` returns the same envelope, with `error: 'Tagihan belum lunas'` when the
+   bill is not paid. Marking paid never changes `amount`. A past bill can still be settled
+   after the room is vacated — it is stored debt.
+4. **Backfill missing bills ("buat tagihan terlewat").** `js/backfill.js` creates the missing
+   bills of one room for an inclusive `YYYY-MM` range (`startPeriod <= endPeriod`, at most
+   `MAX_BACKFILL_MONTHS = 24` months, never a month after the current one). Never automatic:
+   the owner asks for a range and sees a preview first (`planBackfill` returns the months and
+   the candidate unpaid bills; it is pure and writes nothing). Each missing month gets an
+   **unpaid** bill with `id` `${roomCode}_${period}`, `amount` `room.rent`, `dueDate`
+   `dueDateForPeriod`, `status: 'unpaid'`, all payment/proof fields `null`, and the room's
+   `tenantName` snapshot. A month that already has a bill (paid **or** unpaid) is skipped and
+   that bill is never modified. Written in ONE IndexedDB transaction
+   (`runTransaction`): an error aborts the transaction, so there are no partial writes.
+   Idempotent: rerunning the same range creates nothing (`created: 0`, `total: 0`). A vacant
+   room or an invalid range returns `{ ok: false }` and writes nothing.
+5. **Action contracts.**
+   - `backfill-bills` — payload `{ roomCode, startPeriod, endPeriod }`; response
+     `{ ok, created, skipped, total, months, error }` where `created` and `skipped` count
+     months, `total` is the sum of the amounts of the created bills, `months` lists every
+     month of the range, and `error` is `null` on success. Handler: `backfillBills` /
+     `ACTION_HANDLERS['backfill-bills']` in `js/actions.js` (= `applyBackfill`).
+   - `mark-paid` (and undo) — the bill id (`billId` in the sheet returned by
+     `openMarkPaidSheet` / `openMarkPaidBill`) is the key the form submits back to
+     `completeMarkPaidBill(billId, payload, state)`; the payload is
+     `{ method, paymentRef, proofThumb, proofImage }`.
+
 ## Module surface
 
 | module | exports |
 |---|---|
-| `js/db.js` | `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `getBillsForPeriod`, `getBillsForRoom`, `runTransaction`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
+| `js/db.js` | `runTransaction`, `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `deleteBill`, `getBillsForPeriod`, `getBillsForRoom`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
 | `js/seed.js` | `ensureSeeded`, `completeSetupWizard`, `ensureBillsForCurrentPeriod` |
-| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `completeMarkPaid`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `buildWaReminder` |
+| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `openMarkPaidBill`, `completeMarkPaid`, `completeMarkPaidBill`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `undoMarkPaidBill`, `backfillBills`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `ACTION_HANDLERS`, `buildWaReminder` |
 | `js/advance.js` | `MAX_ADVANCE_MONTHS`, `planAdvancePayment`, `applyAdvancePayment` |
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
 | `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
+| `js/backfill.js` | `MAX_BACKFILL_MONTHS`, `planBackfill`, `applyBackfill` |
 
 ## Advance payment (bayar lanjut)
 
@@ -145,7 +192,11 @@ undo clears it → export round-trips through JSON into a wiped device → malfo
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
 Plus `tests/bill-sync.test.mjs` (4 flow tests) for the save-room-form → bill sync path
-(invariants 1 and 3 above).
+(invariants 1 and 3 above), `tests/backfill.test.mjs` (9 flow tests) for the missing-bill
+backfill (months, skip-existing, idempotency, vacant room, invalid ranges, pure planner,
+`backfill-bills` action), and `tests/late-payment.test.mjs` (7 flow tests) for marking and
+undoing a past bill by bill id (history, undo, double-paid no-op, missing ids, kept proof,
+vacated room, current-period path).
 
 Plus `tests/advance.test.mjs` (9 flow tests) for advance payment (bayar lanjut): 3-month
 create (amount, due dates, paidAt, ref, proof), skip / mark-paid / create mix with the

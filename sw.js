@@ -15,6 +15,7 @@ const PRECACHE = [
   './js/app.js',
   './js/advance.js',
   './js/backup.js',
+  './js/backfill.js',
   './js/bill-sync.js',
   './js/import-flow.js',
   './js/db.js',
