@@ -10,7 +10,7 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 # Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
-FLOW_FLOOR=77
+FLOW_FLOOR=81
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
@@ -27,9 +27,9 @@ http_has() { # http_has <label> <path> <fixed-string>
 }
 
 # 1. Static bundle -----------------------------------------------------------
-for f in index.html manifest.webmanifest sw.js \
+for f in index.html manifest.webmanifest sw.js css/app.css \
          js/app.js js/db.js js/render.js js/render-setup.js js/room-model.js \
-         js/actions.js js/utils.js js/seed.js js/backup.js js/import-flow.js \
+         js/actions.js js/utils.js js/seed.js js/backup.js js/import-flow.js js/sw-status.js \
          js/advance.js \
          icons/icon-192.png icons/icon-512.png; do
   check "file present: $f" test -f "$f"
@@ -52,6 +52,19 @@ http_has "backup.js exports validator"     /js/backup.js "validateSnapshot"
 http_has "advance.js exports planner"      /js/advance.js "planAdvancePayment"
 http_has "actions.js handles advance"      /js/actions.js "advance-payment"
 http_has "service worker served"           /sw.js "CACHE"
+http_has "index.html loads prebuilt css"   /index.html "css/app.css"
+http_has "sw.js precaches the shell css"   /sw.js "css/app.css"
+check "index.html has no third-party render deps" bash -c '! grep -qE "https://(cdn\.tailwindcss\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)" index.html'
+check "self-hosted icon font present" test -f fonts/material-symbols-outlined.woff2
+
+# Every same-origin entry of sw.js PRECACHE must exist: a missing file fails the install.
+missing="$(awk '/const PRECACHE = \[/{f=1;next} f&&/^\];/{f=0} f' sw.js | grep -oE "'[^']+'" | tr -d "'" | while read -r entry; do
+  case "$entry" in
+    ./ | http*) continue ;;
+  esac
+  [ -f "$entry" ] || printf '%s ' "$entry"
+done)"
+if [ -z "$missing" ]; then ok "every local sw.js PRECACHE entry exists"; else bad "sw.js precaches missing files: $missing"; fi
 
 # 3. Flow tests (data layer over fake-indexeddb) -----------------------------
 if ! command -v node >/dev/null 2>&1; then

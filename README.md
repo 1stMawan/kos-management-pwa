@@ -32,7 +32,11 @@ static bundle, serves it once (`curl`) and runs the data-layer flow tests
 (`node --test`, real modules over `fake-indexeddb`): seed → occupy room → bill →
 mark paid → undo → export backup → wipe → import backup.
 
-Dev-only dependency, no build step: run `npm install` once for `fake-indexeddb`.
+Dev-only dependencies, no runtime build step: run `npm install` once for `fake-indexeddb`
+plus the Tailwind CLI (`tailwindcss`, `@tailwindcss/forms`). `css/app.css` and the files in
+`fonts/` are committed, so the shipped app loads prebuilt CSS and self-hosted fonts — no
+CDN and no build step at deploy time. After changing classes or `css/input.css`, rebuild
+the CSS with `npm run css`; CI fails when `css/app.css` is stale.
 The save-room-form → bill sync path lives in `js/bill-sync.js` and is covered by
 `tests/bill-sync.test.mjs`.
 
