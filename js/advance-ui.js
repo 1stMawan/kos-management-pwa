@@ -254,7 +254,7 @@ export function advanceSummary({ room, bills = [], form, now = new Date() } = {}
  * `{ room, months, startPeriod, paidAt, paymentMethod, paymentRef, proofThumb, proofImage }`
  * — `room` is the room code; the stored room is authoritative.
  *
- * No `paymentNote` is sent: per docs/contract.md (payload table, `paymentNote` row) the
+ * No `paymentNote` is sent: per docs/contract.md (the `paymentNote` payload row) the
  * stored note is always derived by `paymentLabel()` (`method • ref`, else method), so an
  * editable note field would silently discard what the owner typed. Referensi is the
  * stored free-text field.
