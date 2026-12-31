@@ -186,8 +186,11 @@ export async function renderHistory(appEl, state) {
   const list = sorted
     .map((bill) => {
       const room = roomMap[bill.roomCode];
-      const tenantName = bill.tenantName || room?.tenantName || '';
-      if (!tenantName) return '';
+      // Every paid bill must render a row (the header counts every paid bill).
+      // Snapshot wins, then the room, then an Indonesian placeholder for legacy
+      // bills whose room is now vacant or missing.
+      const tenantName =
+        (bill.tenantName || '').trim() || (room?.tenantName || '').trim() || roomDisplayName(room);
       const paid = bill.paidAt ? new Date(bill.paidAt) : new Date(bill.dueDate);
       const dateStr = `${paid.getDate()} ${MONTHS_SHORT[paid.getMonth()]}`;
       const hasProof = bill.proofThumb || bill.proofImage;

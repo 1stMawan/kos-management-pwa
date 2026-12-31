@@ -119,6 +119,43 @@ test('renderHistory prefers the bill tenant snapshot and falls back to the room 
   assert.match(html, /Bu Ani/); // K02: legacy bill falls back to the room tenant
 });
 
+test('renderHistory keeps a legacy paid bill without a tenant snapshot after the room is vacated', async () => {
+  // Legacy bill created before the snapshot existed: no tenantName on the bill.
+  await occupyOnly('K01', { tenantName: 'Bu Sri', rent: 1250000, dueDay: 5 });
+  await putBill({
+    id: billId('K01', PERIOD),
+    roomCode: 'K01',
+    period: PERIOD,
+    amount: 1250000,
+    dueDate: DUE_ISO,
+    status: 'paid',
+    paidAt: `${PERIOD}-05T03:00:00.000Z`,
+    proofThumb: null,
+    proofImage: null,
+    paymentMethod: 'Tunai',
+    paymentRef: null,
+    paymentNote: 'Tunai',
+  });
+
+  // Room saved vacant afterwards: the room no longer carries a tenant name,
+  // while the paid bill survives (R1).
+  await saveRoom('K01', { tenantName: '', rent: 1250000, dueDay: 5, vacant: 'on' });
+  assert.equal((await getRoom('K01')).tenantName, '');
+  assert.equal((await getBill(billId('K01', PERIOD))).status, 'paid');
+
+  const appEl = { innerHTML: '' };
+  await renderHistory(appEl, { historyPeriod: PERIOD });
+  const html = appEl.innerHTML;
+
+  const headerCount = Number(html.match(/(\d+) transaksi lunas/)[1]);
+  const rows = html.match(/<article class="flex items-center justify-between/g) || [];
+  assert.equal(headerCount, 1);
+  assert.equal(rows.length, headerCount); // header count equals rendered rows
+  assert.match(html, /Kamar kosong/); // Indonesian placeholder instead of dropping the row
+  assert.match(html, /K01/);
+  assert.doesNotMatch(html, /Belum ada pembayaran bulan ini\./);
+});
+
 test('openMarkPaidSheet shows the snapshot for an existing bill and falls back for a bill without one', async () => {
   await saveRoom('K01', { tenantName: 'Bu Sri', rent: 1250000, dueDay: 5 });
   const withSnapshot = await openMarkPaidSheet('K01');
