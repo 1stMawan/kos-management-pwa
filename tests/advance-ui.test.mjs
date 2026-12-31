@@ -101,7 +101,9 @@ test('createAdvanceForm defaults to 3 months from the current month, paid today,
   assert.equal(form.method, ADVANCE_DEFAULT_METHOD);
   assert.equal(form.method, PAYMENT_METHODS[0]);
   assert.equal(form.paymentRef, '');
-  assert.equal(form.paymentNote, '');
+  // No note field: docs/contract.md § Advance payment — the stored note is derived by
+  // paymentLabel() (`method • ref`, else method), so a typed note would never be saved.
+  assert.equal('paymentNote' in form, false);
   assert.equal(form.proofThumb, null);
   assert.equal(form.proofImage, null);
   assert.match(paidAtFromDate('2026-12-31', now), /^2026-12-31T/);
@@ -139,7 +141,7 @@ test('applyAdvanceChange edits the form fields, keeps months in 1..12 and clears
   applyAdvanceChange(sheet, 'paymentRef', 'TRX-9');
   applyAdvanceChange(sheet, 'paymentNote', 'catatan');
   assert.equal(sheet.form.paymentRef, 'TRX-9');
-  assert.equal(sheet.form.paymentNote, 'catatan');
+  assert.equal('paymentNote' in sheet.form, false, 'paymentNote is not part of the sheet form');
   applyAdvanceChange(sheet, 'paidDate', '');
   assert.equal(sheet.form.paidDate, '');
   applyAdvanceChange(sheet, 'unknownField', 'x');
@@ -310,9 +312,9 @@ test('flow: 3 months with one pre-paid and one missing month save as paid, show 
   const room = await getRoom('K01');
   const sheet = createAdvanceSheet({ room, bills: await getBillsForRoom('K01'), now });
   sheet.form.paymentRef = 'TRX-ADV-UI';
-  sheet.form.paymentNote = 'bayar 3 bulan';
   sheet.form.proofThumb = THUMB;
   sheet.form.proofImage = FULL;
+  assert.equal('paymentNote' in advancePayload({ room, form: sheet.form }, now), false);
 
   // Sheet defaults: 3 months starting this month, so the pre-paid + missing months mix.
   assert.equal(sheet.form.months, 3);
@@ -437,7 +439,6 @@ test('advance sheet markup shows the live summary, warnings, busy and error stat
   const sheet = await fixedSheet(room);
   // P1 is missing (create), P2 pre-paid (skip), P3 missing (create).
   sheet.form.paymentRef = 'TRX-9';
-  sheet.form.paymentNote = 'catatan <b>';
   sheet.form.proofThumb = THUMB;
   sheet.form.preview = FULL;
 
@@ -447,9 +448,13 @@ test('advance sheet markup shows the live summary, warnings, busy and error stat
   assert.match(html, /Bayar lanjut/);
   assert.match(html, /role="dialog"/);
   assert.match(html, /data-action="close-advance" aria-label="Tutup"/);
-  for (const field of ['months', 'startMonth', 'startYear', 'paidDate', 'method', 'paymentRef', 'paymentNote']) {
+  for (const field of ['months', 'startMonth', 'startYear', 'paidDate', 'method', 'paymentRef']) {
     assert.match(html, new RegExp(`name="${field}"`), `missing field ${field}`);
   }
+  // No editable Catatan input: docs/contract.md § Advance payment derives the stored note
+  // from `method • ref`, so the field would silently drop whatever the owner typed.
+  assert.doesNotMatch(html, /name="paymentNote"/);
+  assert.doesNotMatch(html, /Catatan \(opsional\)/);
   assert.match(html, /<option value="3" selected>3 bulan<\/option>/);
   assert.match(html, /<option value="3" selected>Maret<\/option>/);
   assert.match(html, /<option value="2026" selected>2026<\/option>/);
@@ -458,7 +463,6 @@ test('advance sheet markup shows the live summary, warnings, busy and error stat
   assert.match(html, /2 bulan baru — akan dibuat lunas/);
   assert.match(html, /1 bulan sudah lunas — akan dilewati/);
   assert.match(html, /value="TRX-9"/);
-  assert.match(html, /value="catatan &lt;b&gt;"/);
   assert.match(html, /alt="Pratinjau bukti"/);
   assert.match(html, /data-action="confirm-advance"[^>]*>Catat bayar lanjut<\/button>/);
   assert.match(html, /data-action="proof-file"/);

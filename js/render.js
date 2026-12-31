@@ -461,6 +461,9 @@ export function renderOverlay(overlayEl, state) {
       : `<div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Periode</span><span class="font-body text-body-sm text-on-surface text-right">${escapeHtml(summary.periodLabel)}</span></div>
           <div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Total dicatat</span><span class="font-mono text-mono-md text-on-surface tabular-nums">${formatRupiah(summary.total)}</span></div>`;
     const disabled = s.busy || !summary.canSubmit;
+    // No "Catatan" input: docs/contract.md § Advance payment says the stored paymentNote is
+    // always derived by paymentLabel() (`method • ref`, else method), so a typed note would
+    // never be saved. Referensi (paymentRef) is the stored free-text field.
     html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-advance">
       <div class="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="advance-title">
         <div class="flex justify-between items-center"><h2 id="advance-title" class="font-headline text-headline-md">Bayar lanjut</h2><button type="button" data-action="close-advance" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
@@ -480,8 +483,6 @@ export function renderOverlay(overlayEl, state) {
             <select name="method" data-advance-field="method" data-advance-rerender="1" class="${inputCls}">${methodOpts}</select></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
             <input name="paymentRef" value="${escapeHtml(f.paymentRef || '')}" placeholder="#TRX-88412" data-advance-field="paymentRef" class="${inputCls} font-mono" /></label>
-          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Catatan (opsional)</span>
-            <input name="paymentNote" value="${escapeHtml(f.paymentNote || '')}" placeholder="Catatan pembayaran" data-advance-field="paymentNote" class="${inputCls}" /></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti (opsional)</span>
             ${preview}
             <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>

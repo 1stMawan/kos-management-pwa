@@ -70,7 +70,6 @@ export function createAdvanceForm(now = new Date()) {
     paidDate: isoDateLocal(now),
     method: ADVANCE_DEFAULT_METHOD,
     paymentRef: '',
-    paymentNote: '',
     preview: null,
     proofThumb: null,
     proofImage: null,
@@ -149,9 +148,6 @@ export function applyAdvanceChange(sheet, field, value) {
       break;
     case 'paymentRef':
       form.paymentRef = typeof value === 'string' ? value : '';
-      break;
-    case 'paymentNote':
-      form.paymentNote = typeof value === 'string' ? value : '';
       break;
     default:
       return sheet;
@@ -255,8 +251,13 @@ export function advanceSummary({ room, bills = [], form, now = new Date() } = {}
 
 /**
  * Payload for the `advance-payment` action (docs/contract.md § "Advance payment"):
- * `{ room, months, startPeriod, paidAt, paymentMethod, paymentRef, paymentNote,
- *    proofThumb, proofImage }` — `room` is the room code; the stored room is authoritative.
+ * `{ room, months, startPeriod, paidAt, paymentMethod, paymentRef, proofThumb, proofImage }`
+ * — `room` is the room code; the stored room is authoritative.
+ *
+ * No `paymentNote` is sent: per docs/contract.md (payload table, `paymentNote` row) the
+ * stored note is always derived by `paymentLabel()` (`method • ref`, else method), so an
+ * editable note field would silently discard what the owner typed. Referensi is the
+ * stored free-text field.
  */
 export function advancePayload({ room, form }, now = new Date()) {
   const code = typeof room === 'string' ? room : room?.code;
@@ -267,7 +268,6 @@ export function advancePayload({ room, form }, now = new Date()) {
     paidAt: paidAtFromDate(form.paidDate, now),
     paymentMethod: form.method,
     paymentRef: (form.paymentRef || '').trim(),
-    paymentNote: (form.paymentNote || '').trim(),
     proofThumb: form.proofThumb || null,
     proofImage: form.proofImage || null,
   };

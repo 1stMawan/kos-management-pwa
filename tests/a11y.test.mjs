@@ -141,7 +141,6 @@ test('all overlay sheets: close buttons have aria-label, 44px target, aria-hidde
         paidDate: '2026-12-31',
         method: 'Transfer BCA',
         paymentRef: '',
-        paymentNote: '',
         preview: null,
         proofThumb: null,
         proofImage: null,
