@@ -5,6 +5,7 @@ import {
 } from './seed.js';
 import {
   getMeta,
+  setMeta,
   getRoom,
   getBill,
   exportSnapshot,
@@ -40,10 +41,15 @@ import {
   checkBackupSize,
   planImport,
   importSuccessMessage,
-  exportToastMessage,
   exportedAtLabel,
   formatBytes,
 } from './import-flow.js';
+import {
+  backupFileName,
+  compactSnapshot,
+  finishExport,
+} from './export-flow.js';
+import { readStorageInfo, requestPersistentStorage } from './storage-info.js';
 import {
   renderDashboard,
   renderHistory,
@@ -157,7 +163,9 @@ async function render() {
   } else if (route.name === 'edit') {
     const ok = await renderEdit(appEl, route.code);
     if (!ok) navigate('#/');
-  } else if (route.name === 'kelola') await renderKelola(appEl, await readShellStatus());
+  } else if (route.name === 'kelola') {
+    await renderKelola(appEl, await readShellStatus(), await readStorageInfo());
+  }
 
   renderOverlay(overlayEl, state);
 }
@@ -374,18 +382,30 @@ async function handleClick(event) {
     return;
   }
   if (action === 'export-data') {
+    const mode = el.dataset.mode === 'full' ? 'full' : 'compact';
     try {
-      const data = await exportSnapshot();
+      const snapshot = await exportSnapshot();
+      // Compact (default) drops the full-size proof photo, keeps every proofThumb.
+      const data = mode === 'full' ? snapshot : compactSnapshot(snapshot);
       const json = JSON.stringify(data, null, 2);
       const size = new Blob([json], { type: 'application/json' }).size;
-      const name = `dahlia-kost-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const name = backupFileName(mode, new Date());
       const file = new File([json], name, { type: 'application/json' });
+      const duration = size > MAX_BACKUP_BYTES ? 6000 : 3500;
 
       // iOS/standalone PWA: prefer the share sheet so the backup lands in Files/iCloud.
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
-          showToast(exportToastMessage(size, { shared: true }));
+          // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+          await finishExport({
+            size,
+            mode,
+            shared: true,
+            remember: rememberExport,
+            rerender: render,
+            notify: (msg) => showToast(msg, duration),
+          });
           return;
         } catch (err) {
           if (err?.name === 'AbortError') return; // user cancelled — not an error
@@ -402,7 +422,14 @@ async function handleClick(event) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      showToast(exportToastMessage(size), size > MAX_BACKUP_BYTES ? 6000 : undefined);
+      // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+      await finishExport({
+        size,
+        mode,
+        remember: rememberExport,
+        rerender: render,
+        notify: (msg) => showToast(msg, duration),
+      });
     } catch (err) {
       console.error('export failed', err);
       showToast(`Gagal mengekspor: ${err?.message || 'unknown'}`);
@@ -427,6 +454,15 @@ async function handleSubmit(event) {
   const setup = await getMeta('setupComplete');
   if (setup?.value !== true) navigate('#/setup');
   else navigate(`#/kamar/${code}`);
+}
+
+/** Remember a successful export for the backup nudge (best effort, never throws). */
+async function rememberExport() {
+  try {
+    await setMeta('lastExportAt', new Date().toISOString());
+  } catch (err) {
+    console.error('lastExportAt meta write failed', err);
+  }
 }
 
 function bindEvents() {
@@ -521,6 +557,9 @@ function applySafeAreaFallback() {
 
 async function boot() {
   applySafeAreaFallback();
+  // Best effort: ask the browser to keep IndexedDB even when the phone is full.
+  // Unsupported browsers resolve false without throwing.
+  void requestPersistentStorage();
   await ensureSeeded();
   bindEvents();
   const setup = await getMeta('setupComplete');
