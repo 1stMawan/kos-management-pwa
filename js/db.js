@@ -78,6 +78,11 @@ export async function putBill(bill) {
   return requestToPromise(t.objectStore('bills').put(bill));
 }
 
+export async function deleteBill(id) {
+  const t = await tx(['bills'], 'readwrite');
+  return requestToPromise(t.objectStore('bills').delete(id));
+}
+
 export async function getBillsForPeriod(period) {
   const t = await tx(['bills']);
   const store = t.objectStore('bills');

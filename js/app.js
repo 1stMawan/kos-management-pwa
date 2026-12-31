@@ -297,7 +297,7 @@ async function handleClick(event) {
     if (bill && room) {
       state.proof = {
         roomCode: bill.roomCode,
-        tenantName: roomDisplayName(room),
+        tenantName: bill.tenantName || roomDisplayName(room),
         amount: bill.amount,
         proofThumb: bill.proofThumb,
         proofImage: bill.proofImage,

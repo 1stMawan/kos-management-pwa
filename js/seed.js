@@ -55,6 +55,7 @@ export async function ensureBillsForCurrentPeriod() {
       id,
       roomCode: room.code,
       period,
+      tenantName: room.tenantName,
       amount: room.rent,
       dueDate: due.toISOString(),
       status: 'unpaid',

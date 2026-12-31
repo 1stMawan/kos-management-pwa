@@ -33,6 +33,7 @@ async function getOrCreateCurrentBill(code) {
       id,
       roomCode: code,
       period,
+      tenantName: room.tenantName,
       amount: room.rent,
       dueDate: due.toISOString(),
       status: 'unpaid',
@@ -53,7 +54,7 @@ export async function openMarkPaidSheet(code) {
   const { bill, room } = ctx;
   return {
     code,
-    tenantName: roomDisplayName(room),
+    tenantName: bill.tenantName || roomDisplayName(room),
     amount: bill.amount,
     method: 'Transfer BCA',
     paymentRef: '',
@@ -91,7 +92,7 @@ export async function openAttachProofSheet(billIdStr) {
   return {
     billId: bill.id,
     code: bill.roomCode,
-    tenantName: roomDisplayName(room),
+    tenantName: bill.tenantName || roomDisplayName(room),
     amount: bill.amount,
     method: bill.paymentMethod || 'Transfer BCA',
     paymentRef: bill.paymentRef || '',
