@@ -42,7 +42,7 @@ import {
 import {
   backupFileName,
   compactSnapshot,
-  exportResultToast,
+  finishExport,
 } from './export-flow.js';
 import { readStorageInfo, requestPersistentStorage } from './storage-info.js';
 import {
@@ -339,8 +339,15 @@ async function handleClick(event) {
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
-          await rememberExport();
-          showToast(exportResultToast(size, { shared: true, mode }), duration);
+          // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+          await finishExport({
+            size,
+            mode,
+            shared: true,
+            remember: rememberExport,
+            rerender: render,
+            notify: (msg) => showToast(msg, duration),
+          });
           return;
         } catch (err) {
           if (err?.name === 'AbortError') return; // user cancelled — not an error
@@ -357,8 +364,14 @@ async function handleClick(event) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      await rememberExport();
-      showToast(exportResultToast(size, { mode }), duration);
+      // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+      await finishExport({
+        size,
+        mode,
+        remember: rememberExport,
+        rerender: render,
+        notify: (msg) => showToast(msg, duration),
+      });
     } catch (err) {
       console.error('export failed', err);
       showToast(`Gagal mengekspor: ${err?.message || 'unknown'}`);

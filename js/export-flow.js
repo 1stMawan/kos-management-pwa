@@ -92,3 +92,26 @@ export function backupStatusLine(status) {
   const label = status?.label || 'Belum pernah';
   return `Terakhir backup: ${label}`;
 }
+
+/**
+ * Bookkeeping after a successful export (share sheet resolved or download
+ * triggered), shared by both success branches in js/app.js. Order matters:
+ * 1. `remember()` stores meta.lastExportAt,
+ * 2. `rerender()` refreshes the current screen so the Settings backup line and
+ *    nudge reflect the export in the same session (no stale "Belum pernah"),
+ * 3. `notify(message)` shows the toast last, on top of the fresh screen.
+ * Dependencies are injected so this stays DOM-free and node-testable.
+ * @returns {Promise<string>} the toast message that was passed to `notify`.
+ */
+export async function finishExport({ size, mode = 'compact', shared = false, remember, rerender, notify }) {
+  await remember();
+  try {
+    await rerender();
+  } catch (err) {
+    // A failed screen refresh must never turn a finished export into an error.
+    console.error('post-export re-render failed', err);
+  }
+  const message = exportResultToast(size, { shared, mode });
+  notify(message);
+  return message;
+}

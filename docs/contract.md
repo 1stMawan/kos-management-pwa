@@ -144,8 +144,12 @@ The owner's billing rules (2026-12-31):
 | `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
 | `js/backfill.js` | `MAX_BACKFILL_MONTHS`, `planBackfill`, `applyBackfill` |
-| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine` |
+| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine`, `finishExport` |
 | `js/storage-info.js` | `PERSIST_GRANTED_TEXT`, `PERSIST_DENIED_TEXT`, `formatStorageBytes`, `requestPersistentStorage`, `readStorageInfo`, `storageUsageLabel`, `storagePersistLabel` |
+| `js/update-flow.js` | `UPDATE_AVAILABLE_TEXT`, `UPDATE_RELOAD_LABEL`, `createUpdateFlow` |
+| `js/write-guard.js` | `QUOTA_MESSAGE`, `GENERIC_WRITE_MESSAGE`, `isQuotaError`, `writeErrorMessage`, `guardWrite` |
+| `js/room-save.js` | `saveRoomEdit` |
+| `js/reminders.js` | `REMINDER_WINDOW_DAYS`, `buildTodayReminders` |
 
 ## Backup export modes and health
 
@@ -160,7 +164,9 @@ Settings offers two export buttons (no schema change):
   `dahlia-kost-backup-YYYY-MM-DD-lengkap.json`.
 
 On a successful export (share sheet resolved or download triggered) the app stores
-`meta.lastExportAt` (ISO string, best effort — a failed meta write never fails the export).
+`meta.lastExportAt` (ISO string, best effort — a failed meta write never fails the export),
+re-renders the current screen so the Settings backup line/nudge update in the same
+session, and only then shows the toast (`finishExport()` in `js/export-flow.js`).
 Settings always shows `Terakhir backup: <Hari ini | N hari lalu | Belum pernah>` and the
 dashboard shows the same line plus a nudge when there is no backup yet or the last one is
 older than 30 days.

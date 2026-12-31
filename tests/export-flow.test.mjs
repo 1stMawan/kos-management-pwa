@@ -13,8 +13,10 @@ import {
   getBill,
   getBillsForPeriod,
   getRoom,
+  getMeta,
   importSnapshot,
   putRoom,
+  setMeta,
 } from '../js/db.js';
 import { completeSetupWizard, ensureSeeded } from '../js/seed.js';
 import { completeMarkPaid } from '../js/actions.js';
@@ -28,7 +30,9 @@ import {
   backupStatusLine,
   compactSnapshot,
   exportResultToast,
+  finishExport,
 } from '../js/export-flow.js';
+import { renderKelola } from '../js/render.js';
 import { billId, periodKey } from '../js/utils.js';
 
 const NOW = new Date();
@@ -210,4 +214,94 @@ test('backup health labels ages and nudges after 30 days', () => {
   assert.equal(stale.stale, true);
   assert.match(stale.nudge, /31 hari/);
   assert.match(stale.nudge, /ekspor backup/);
+});
+
+// Settings must reflect an export made in the same session (finished review
+// round 1 defect: the screen kept showing "Belum pernah" + nudge after export).
+// finishExport() is the helper js/app.js calls in both the share and download
+// success branches; renderKelola() is the real Settings renderer.
+test('Settings reflects an export made in the same session (fresh profile)', async () => {
+  await ensureSeeded();
+  await completeSetupWizard();
+  const appEl = { innerHTML: '' };
+
+  await renderKelola(appEl, null, null);
+  assert.match(appEl.innerHTML, /Terakhir backup: Belum pernah/);
+  assert.match(appEl.innerHTML, /Belum ada backup/);
+
+  const events = [];
+  let htmlWhenToasted = '';
+  const message = await finishExport({
+    size: 3996,
+    mode: 'compact',
+    remember: async () => {
+      events.push('remember');
+      await setMeta('lastExportAt', new Date().toISOString());
+    },
+    rerender: async () => {
+      events.push('rerender');
+      await renderKelola(appEl, null, null);
+    },
+    notify: (msg) => {
+      events.push(`notify:${msg}`);
+      htmlWhenToasted = appEl.innerHTML;
+    },
+  });
+
+  // Order: store lastExportAt -> re-render Settings -> toast (toast stays visible).
+  assert.deepEqual(events, ['remember', 'rerender', `notify:${message}`]);
+  assert.match(message, /Backup ringkas diunduh/);
+  assert.match(message, /tanpa foto penuh/);
+  // The screen behind the toast already shows the fresh backup state.
+  assert.match(htmlWhenToasted, /Terakhir backup: Hari ini/);
+  assert.doesNotMatch(htmlWhenToasted, /Belum pernah/);
+  assert.doesNotMatch(htmlWhenToasted, /Belum ada backup/);
+  // And the stored meta agrees (a later navigation/refresh shows the same line).
+  assert.ok((await getMeta('lastExportAt'))?.value);
+});
+
+test('Settings drops a stale-backup nudge after an export in the same session', async () => {
+  await ensureSeeded();
+  await completeSetupWizard();
+  const old = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+  await setMeta('lastExportAt', old);
+  const appEl = { innerHTML: '' };
+
+  await renderKelola(appEl, null, null);
+  assert.match(appEl.innerHTML, /Terakhir backup: 4[45] hari lalu/);
+  assert.match(appEl.innerHTML, /Sudah 4[45] hari sejak backup terakhir/);
+
+  const toasts = [];
+  const message = await finishExport({
+    size: 64043,
+    mode: 'full',
+    shared: true,
+    remember: async () => setMeta('lastExportAt', new Date().toISOString()),
+    rerender: async () => renderKelola(appEl, null, null),
+    notify: (msg) => toasts.push(msg),
+  });
+
+  assert.match(message, /Backup lengkap dibagikan/);
+  assert.deepEqual(toasts, [message]);
+  assert.match(appEl.innerHTML, /Terakhir backup: Hari ini/);
+  assert.doesNotMatch(appEl.innerHTML, /hari lalu/);
+  assert.doesNotMatch(appEl.innerHTML, /sejak backup terakhir/);
+});
+
+test('a failed post-export re-render still shows the toast and keeps the stored backup time', async () => {
+  await ensureSeeded();
+  await completeSetupWizard();
+  const toasts = [];
+  const message = await finishExport({
+    size: 2048,
+    mode: 'compact',
+    remember: async () => setMeta('lastExportAt', '2026-12-31T10:00:00.000Z'),
+    rerender: async () => {
+      throw new Error('render boom');
+    },
+    notify: (msg) => toasts.push(msg),
+  });
+  assert.match(message, /Backup ringkas diunduh/);
+  assert.deepEqual(toasts, [message]);
+  assert.equal((await getMeta('lastExportAt')).value, '2026-12-31T10:00:00.000Z');
 });

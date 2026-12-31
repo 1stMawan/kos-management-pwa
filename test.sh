@@ -10,7 +10,7 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 # Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
-FLOW_FLOOR=98
+FLOW_FLOOR=101
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
