@@ -104,9 +104,9 @@ let updateFlow = null;
 
 /**
  * Non-blocking "new version" banner with an explicit reload button.
- * Built outside #app and #overlay and styled inline so it never re-renders an open
- * sheet or edit form (their state stays exactly as the user left it) and needs no
- * CSS build step. The reload only ever starts from the button below.
+ * Built outside #app and #overlay with element.style rules so it never re-renders an
+ * open sheet or edit form (their state stays exactly as the user left it) and needs
+ * no CSS build step. The reload only ever starts from the button below.
  */
 function showUpdateBanner() {
   let banner = document.getElementById('update-banner');
