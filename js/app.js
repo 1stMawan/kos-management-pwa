@@ -101,15 +101,6 @@ function showToast(message, duration = 2400) {
   }, duration);
 }
 
-/** Remember a successful export for the backup nudge (best effort, never throws). */
-async function rememberExport() {
-  try {
-    await setMeta('lastExportAt', new Date().toISOString());
-  } catch (err) {
-    console.error('lastExportAt meta write failed', err);
-  }
-}
-
 async function render() {
   const setup = await getMeta('setupComplete');
   const route = parseRoute();
@@ -397,6 +388,15 @@ async function handleSubmit(event) {
   const setup = await getMeta('setupComplete');
   if (setup?.value !== true) navigate('#/setup');
   else navigate(`#/kamar/${code}`);
+}
+
+/** Remember a successful export for the backup nudge (best effort, never throws). */
+async function rememberExport() {
+  try {
+    await setMeta('lastExportAt', new Date().toISOString());
+  } catch (err) {
+    console.error('lastExportAt meta write failed', err);
+  }
 }
 
 function bindEvents() {
