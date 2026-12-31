@@ -1,6 +1,6 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v25 shipped on master (cache bump for the data-integrity release); this branch is v26.
-const CACHE = 'kosku-cache-v26';
+// v26 shipped on master (offline shell, self-hosted css/fonts); this branch is v27.
+const CACHE = 'kosku-cache-v27';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
 const STATUS_KEY = './sw-status.json';
