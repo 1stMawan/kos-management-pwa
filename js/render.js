@@ -186,7 +186,8 @@ export async function renderHistory(appEl, state) {
   const list = sorted
     .map((bill) => {
       const room = roomMap[bill.roomCode];
-      if (!room) return '';
+      const tenantName = bill.tenantName || room?.tenantName || '';
+      if (!tenantName) return '';
       const paid = bill.paidAt ? new Date(bill.paidAt) : new Date(bill.dueDate);
       const dateStr = `${paid.getDate()} ${MONTHS_SHORT[paid.getMonth()]}`;
       const hasProof = bill.proofThumb || bill.proofImage;
@@ -195,7 +196,7 @@ export async function renderHistory(appEl, state) {
         : `<span class="font-label text-label-sm text-on-surface-variant">${bill.paymentMethod === 'Tunai' ? 'Kwitansi' : escapeHtml(paymentLabel(bill))}</span>`;
       return `<article class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
         <div class="flex items-center gap-md min-w-0"><span class="w-10 h-10 rounded-sm bg-surface-container-high font-mono text-mono-md text-primary inline-flex items-center justify-center">${bill.roomCode}</span>
-        <div><h3 class="font-title text-title-md">${escapeHtml(room.tenantName)}</h3><p class="font-body text-body-sm text-on-surface-variant">${dateStr} • ${escapeHtml(paymentLabel(bill))}</p></div></div>
+        <div><h3 class="font-title text-title-md">${escapeHtml(tenantName)}</h3><p class="font-body text-body-sm text-on-surface-variant">${dateStr} • ${escapeHtml(paymentLabel(bill))}</p></div></div>
         <div class="text-right"><span class="font-mono text-mono-md tabular-nums">${formatRupiah(bill.amount)}</span><div>${proof}</div></div></article>`;
     })
     .join('');
