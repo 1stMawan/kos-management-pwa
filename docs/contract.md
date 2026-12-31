@@ -12,11 +12,11 @@ migration, and never break an older export file.
 | field | type | notes |
 |---|---|---|
 | `code` | string | `K01` … `K10` |
-| `vacant` | boolean | true = no tenant, no bill for the period |
+| `vacant` | boolean | true = no tenant; the room has no current-period bill (paid history survives a vacate) |
 | `tenantName` | string | empty when vacant |
 | `phone` | string | empty when vacant; digits, 0/62 prefix |
-| `rent` | number | rupiah per month, no separators |
-| `dueDay` | number | 1..28 (clamped to the month when billing) |
+| `rent` | number | rupiah per month, no separators; validated finite and >= 0 on save |
+| `dueDay` | number | integer 1..31, validated on save; clamped to the month length when the due date is computed (`dueDateForPeriod`) |
 | `amenities` | string | free text |
 | `occupation`, `area` | string | empty when vacant |
 | `moveInDate` | string \| null | `YYYY-MM-DD` or null |
@@ -29,15 +29,19 @@ migration, and never break an older export file.
 | `id` | string | `${roomCode}_${period}`, e.g. `K01_2026-12` |
 | `roomCode` | string | room `code` |
 | `period` | string | `YYYY-MM` (index `by_period`) |
-| `tenantName` | string | optional snapshot of the tenant when the bill was created; absent on older bills — no migration |
-| `amount` | number | rupiah, copied from `room.rent` |
-| `dueDate` | string | ISO timestamp of `dueDay` in that month |
+| `tenantName` | string | optional snapshot of `room.tenantName` taken when the bill is created (all creation paths: `js/bill-sync.js`, `js/actions.js` `getOrCreateCurrentBill`, `js/seed.js` `ensureBillsForCurrentPeriod`); absent on older bills — no migration. An `unpaid` bill follows the room; a `paid` bill keeps its snapshot forever |
+| `amount` | number | rupiah; snapshot of `room.rent` taken when the bill is created (an `unpaid` bill follows the room, a `paid` bill keeps its snapshot) |
+| `dueDate` | string | ISO timestamp of `dueDay` in that month; snapshot at creation, refreshed on room save while `unpaid` |
 | `status` | `'unpaid'` \| `'paid'` | |
 | `paidAt` | string \| null | ISO timestamp when marked paid |
 | `paymentMethod` | string \| null | one of the `PAYMENT_METHODS` in `js/actions.js` |
 | `paymentRef` | string \| null | trimmed; null when empty |
 | `paymentNote` | string \| null | `paymentLabel()`: `method • ref` when both, else method |
 | `proofThumb`, `proofImage` | string \| null | data URLs (JPEG), thumb ≤ ~thumb size |
+
+Render paths (`renderHistory`, the mark-paid sheet, the attach-proof sheet, view-proof)
+prefer `bill.tenantName`, fall back to the room's `tenantName`, then `roomDisplayName(room)`
+(`'Kamar kosong'`).
 
 ### `meta` — keyPath `key`
 
@@ -46,17 +50,22 @@ migration, and never break an older export file.
 | `setupComplete` | boolean | false until the setup wizard is finished |
 | `demoData` | boolean | always false for real data |
 | `billingPeriod` | string `YYYY-MM` | last period the billing pass ran for |
-| `seeded` | boolean | read by `exportSnapshot()` |
+| `seeded` | boolean | read by `ensureSeeded()` (early return, never lays the 10 default rooms over imported data) and by `exportSnapshot()`; set `true` by `importSnapshot()` |
 
 ## Invariants
 
 1. Bills exist only for rooms that are not vacant; a vacant room has **no** bill for the
    current period. Bills already stored for past periods of a room that later became
    vacant stay (stored debt — "Aturan tagihan" §3) and can still be marked paid by bill id;
-   a vacant room never gets a **new** bill.
+   a vacant room never gets a **new** bill. Vacating a room deletes ONLY the current
+   period's bill and only when it is still `unpaid`; paid bills and past periods survive.
+   The app path calls `deleteBill(id)`; `deleteBillsForRoom` is still exported by
+   `js/db.js` but used only by `tests/flow.test.mjs`.
 2. At most one bill per room per period, id `${code}_${period}`.
-3. `amount` and `dueDate` are derived from the room (`rent`, `dueDay`) when the bill is
-   created; re-running the monthly pass must not overwrite a `paid` bill.
+3. `amount`, `dueDate` and `tenantName` are derived from the room (`rent`, `dueDay`,
+   `tenantName`) when the bill is created; re-running the monthly pass must not overwrite a
+   `paid` bill. Saving a room refreshes `tenantName`, `amount` and `dueDate` on an `unpaid`
+   current-period bill and leaves a `paid` bill untouched.
 4. Marking paid sets `status`, `paidAt`, `paymentMethod`, `paymentRef`, `paymentNote` and
    keeps/sets `proofThumb` / `proofImage` (a payment without a new proof keeps the proof
    already on the bill); `amount`, `dueDate`, `period` and `tenantName` are never changed by
@@ -68,11 +77,18 @@ migration, and never break an older export file.
    creates and persists the current period's unpaid bill when it was missing (nothing for
    a vacant room); the bill-id path never creates a bill.
 5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills}` — rooms
-   sorted by `code`, reads inside one transaction.
+   sorted by `code`, `seeded` read from `meta`, all reads inside one transaction.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
-   `Invalid backup format` otherwise, leaving existing data untouched on failure.
-7. `normalizeRoomOnSave` trims fields and empties tenant fields when vacated.
-8. Advance payment ("bayar lanjut") only writes bills for a non-vacant room, one bill per
+   `Invalid backup format` otherwise, leaving existing data untouched on failure. In the
+   same transaction it writes `rooms` / `bills` and the `meta` keys `setupComplete=true`,
+   `demoData=false`, `seeded=true`.
+7. `normalizeRoomOnSave` trims fields and empties tenant fields when vacated. It validates
+   `rent` (finite, >= 0) and `dueDay` (integer 1–31) and throws an Indonesian error instead
+   of clamping; `js/app.js handleSubmit` catches, shows the toast and does not save the
+   room (nor sync its bill).
+8. `ensureSeeded()` returns early when `seeded === true`, or when `setupComplete === true`
+   and rooms exist; it never lays the 10 default rooms over imported data.
+9. Advance payment ("bayar lanjut") only writes bills for a non-vacant room, one bill per
    room/period, never rewrites the `amount` of an existing bill, skips periods that are
    already paid, writes everything in one transaction (no partial writes) and is
    idempotent — see "Advance payment (bayar lanjut)" below.
@@ -131,6 +147,28 @@ The owner's billing rules (2026-12-31):
      `completeMarkPaidBill(billId, payload, state)`; the payload is
      `{ method, paymentRef, proofThumb, proofImage }`.
 
+## Backup validation (`js/backup.js`)
+
+`validateSnapshot` and `parseBackupText` return `{ok, errors, summary}` with a closed set of
+error codes (`NOT_JSON`, `NOT_OBJECT`, `MISSING_ARRAYS`, `UNSUPPORTED_VERSION`,
+`ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`), every
+message in Indonesian.
+
+`validateSnapshot` field-checks each bill when the field is present; all failures use code
+`BILL_INVALID`:
+
+- `period` matches `^\d{4}-(0[1-9]|1[0-2])$`
+- `id` equals `${roomCode}_${period}`
+- `status` is `paid` or `unpaid`
+- `amount` is a finite number >= 0
+- `dueDate` is a parseable date string
+- `proofThumb` / `proofImage` are null, empty, or a `data:` URL
+- `tenantName` is a string
+
+Compact v1 backups with `proofImage` absent (and `proofThumb` kept) remain valid;
+`BACKUP_VERSION` stays 1. `MAX_BACKUP_BYTES` is 25 MiB, enforced by `checkBackupSize` /
+`planImport` in `js/import-flow.js` before the text is parsed.
+
 ## Module surface
 
 | module | exports |
@@ -140,9 +178,12 @@ The owner's billing rules (2026-12-31):
 | `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `openMarkPaidBill`, `completeMarkPaid`, `completeMarkPaidBill`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `undoMarkPaidBill`, `backfillBills`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `ACTION_HANDLERS`, `buildWaReminder` |
 | `js/advance.js` | `MAX_ADVANCE_MONTHS`, `planAdvancePayment`, `applyAdvancePayment` |
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
-| `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
+| `js/utils.js` | `formatRupiah`, `pad2`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
 | `js/backfill.js` | `MAX_BACKFILL_MONTHS`, `planBackfill`, `applyBackfill` |
+| `js/media.js` | `validateProofDataUrl`, `prepareProofImages` — empty/non-image canvas output (`''`, `data:,`) throws an Indonesian error; the caller shows the toast |
+| `js/backup.js` | `BACKUP_VERSION` (`1`), `MAX_BACKUP_BYTES`, `validateSnapshot`, `parseBackupText` |
+| `js/import-flow.js` | `FILE_TOO_LARGE`, `IMPORT_ERROR_TITLES`, `formatBytes`, `checkBackupSize`, `planImport`, `importSuccessMessage`, `exportToastMessage`, `exportedAtLabel` |
 
 ## Advance payment (bayar lanjut)
 
@@ -205,29 +246,33 @@ exact record to store. `applyAdvancePayment` writes the non-skip actions.
 ## Covered by `tests/flow.test.mjs` (9 flow tests)
 
 seed 10 empty rooms → occupy a room → setup creates the bill with rent + due date →
-vacant room has no bill and the current-period mark-paid refuses it → mark paid stores
-method/ref/proof →
+vacant room has no current bill and mark-paid refuses it → mark paid stores method/ref/proof →
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
-Plus `tests/bill-sync.test.mjs` (4 flow tests) for the save-room-form → bill sync path
-(invariants 1 and 3 above), `tests/backfill.test.mjs` (9 flow tests) for the missing-bill
-backfill (months, skip-existing, idempotency, vacant room, invalid ranges, pure planner,
-`backfill-bills` action), and `tests/late-payment.test.mjs` (7 flow tests) for marking and
-undoing a past bill by bill id (history, undo, double-paid no-op, missing ids, kept proof,
-vacated room, current-period path).
+The full suite on `master` (88 flow tests across 12 test files — the `FLOW_FLOOR` in `test.sh`):
 
-Plus `tests/advance.test.mjs` (9 flow tests) for advance payment (bayar lanjut): 3-month
-create (amount, due dates, paidAt, ref, proof), skip / mark-paid / create mix with the
-stored amount kept, idempotent rerun, vacant and unknown room with zero writes, invalid
-`months` / `startPeriod` / `paidAt` rejected without writes, proof on every written bill,
-pure planner with year rollover, transaction abort (no partial writes), and the
-`ACTION_HANDLERS['advance-payment']` dispatch with the default `paidAt`.
+| test file | tests | coverage |
+|---|---|---|
+| `tests/flow.test.mjs` | 9 | end-to-end flows above |
+| `tests/bill-sync.test.mjs` | 6 | save-room-form → bill sync: occupying creates the current-period bill, changing `rent`/`dueDay` updates an unpaid bill, a `paid` bill is untouched, clearing the tenant deletes the current unpaid bill, vacating keeps paid history and past periods, vacating a room whose current bill is paid deletes nothing |
+| `tests/bill-history.test.mjs` | 5 | tenant snapshot on every bill-creation path; a `paid` bill keeps the old tenant name after re-let/vacate; `renderHistory` prefers the snapshot and falls back to the room; legacy paid bills without a snapshot still render after a vacate; `openMarkPaidSheet` snapshot and fallback |
+| `tests/advance.test.mjs` | 9 | advance payment (bayar lanjut): 3-month create (amount, due dates, paidAt, ref, proof), skip / mark-paid / create mix with the stored amount kept, idempotent rerun, vacant and unknown room with zero writes, invalid `months` / `startPeriod` / `paidAt` rejected without writes, proof on every written bill, pure planner with year rollover, transaction abort (no partial writes), `ACTION_HANDLERS['advance-payment']` dispatch with default `paidAt` |
+| `tests/backfill.test.mjs` | 9 | missing-bill backfill: 3 missing months created as unpaid bills with room rent and due dates, existing paid/unpaid bills untouched, idempotent rerun, vacant room and invalid ranges / unwritten periods refused with zero writes, exactly `MAX_BACKFILL_MONTHS` accepted, unknown room / non-object payload rejected, pure `planBackfill` preview, `backfill-bills` action dispatch (payload/response) |
+| `tests/late-payment.test.mjs` | 7 | marking and undoing a past bill by bill id: paid bill shows up in history, undo clears the six payment fields, double-paid no-op, missing ids and undoing an unpaid bill refused without writes, a payment without new proof keeps the stored proof, a past bill is still payable after the room is vacated, current-period path via `completeMarkPaid` / `undoMarkPaid` |
+| `tests/backup.test.mjs` | 19 | frozen constants; valid snapshot and `parseBackupText` (valid, BOM, truncated/non-JSON); `NOT_OBJECT`, `MISSING_ARRAYS`, `UNSUPPORTED_VERSION`, `ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`; collecting every problem; poisoned bill fields → `BILL_INVALID` with Indonesian messages; id vs `roomCode_period` mismatch; compact v1 backup without `proofImage` accepted |
+| `tests/import-flow.test.mjs` | 9 | size gate before parsing; broken JSON → `NOT_JSON`; unsupported version code; every error code has an Indonesian title; valid export plans a confirmation and only confirmed data is imported; toasts quote counts/size and warn on oversized exports; poisoned backup rejected by `planImport` leaving data untouched; import into an empty device sets the meta keys and keeps exactly the imported rooms; compact v1 backup without `proofImage` imports with the thumb kept |
+| `tests/media.test.mjs` | 3 | `validateProofDataUrl` accepts image data URLs, rejects empty/non-image; `prepareProofImages` returns thumb + full; throws an Indonesian error instead of storing an empty canvas image |
+| `tests/room-input.test.mjs` | 3 | `normalizeRoomOnSave` rejects invalid rent (Indonesian error, accepts 0 or more) and `dueDay` outside integer 1–31; invalid form values leave the saved room unchanged and a valid form still saves |
+| `tests/a11y.test.mjs` | 5 | dashboard settings/filter chips and history month chips/arrows are 44px targets with labels; detail / edit / kelola / setup back buttons labelled 44px targets; edit and setup inputs keep the focus ring; every overlay sheet close button carries `aria-label="Tutup"`, a 44px target and an `aria-hidden` icon |
+| `tests/sw-status.test.mjs` | 4 | `shellStatusLabel` reports a completed shell with cached/total counts and cache name, names the failed entries, and handles a missing status without throwing; `readShellStatus` returns null without the Cache API and exposes `STATUS_CACHE` / `STATUS_KEY` |
 
 ## Known gap — closed
 
 `syncBillAfterRoomSave()` now lives in `js/bill-sync.js` and is covered by
-`tests/bill-sync.test.mjs` (4 flow tests): occupying a room creates the current-period
-bill, changing `rent`/`dueDay` updates an unpaid bill, a `paid` bill is left untouched, and
-clearing the tenant removes the room's bills. `js/app.js` imports it and calls it from the
-save-room form handler, so the UI path and the tested path are the same code.
+`tests/bill-sync.test.mjs` (6 flow tests) plus `tests/bill-history.test.mjs` (5 flow
+tests): occupying a room creates the current-period bill with a `tenantName` snapshot,
+changing `rent`/`dueDay` updates an unpaid bill, a `paid` bill is left untouched, and
+vacating a room deletes only the current period's unpaid bill — paid bills and past
+periods survive. `js/app.js` imports it and calls it from the save-room form handler, so
+the UI path and the tested path are the same code.
