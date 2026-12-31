@@ -7,7 +7,6 @@ import {
   getMeta,
   getRoom,
   getBill,
-  putRoom,
   exportSnapshot,
   importSnapshot,
   clearAllData,
@@ -28,8 +27,14 @@ import {
   saveAttachedProof,
 } from './actions.js';
 import { prepareProofImages } from './media.js';
-import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
-import { syncBillAfterRoomSave } from './bill-sync.js';
+import { isRoomVacant, roomDisplayName } from './room-model.js';
+import { saveRoomEdit } from './room-save.js';
+import { guardWrite } from './write-guard.js';
+import {
+  createUpdateFlow,
+  UPDATE_AVAILABLE_TEXT,
+  UPDATE_RELOAD_LABEL,
+} from './update-flow.js';
 import { MAX_BACKUP_BYTES } from './backup.js';
 import {
   checkBackupSize,
@@ -97,6 +102,41 @@ function showToast(message, duration = 2400) {
 function refreshTailwindStyles() {
   if (typeof tailwind !== 'undefined' && typeof tailwind.refresh === 'function') {
     tailwind.refresh();
+  }
+}
+
+let updateFlow = null;
+
+/**
+ * Non-blocking "new version" banner with an explicit reload button.
+ * Built outside #app and #overlay and styled inline so it never re-renders an open
+ * sheet or edit form (their state stays exactly as the user left it) and needs no
+ * CSS build step. The reload only ever starts from the button below.
+ */
+function showUpdateBanner() {
+  let banner = document.getElementById('update-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'update-banner';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText =
+      'position:fixed;left:0;right:0;top:0;z-index:45;display:flex;align-items:center;' +
+      'justify-content:space-between;gap:12px;padding:10px 16px;' +
+      'padding-top:calc(10px + env(safe-area-inset-top));background:#232C27;' +
+      'border-bottom:1px solid #5AF0B3;color:#DBE5DD;font-size:14px;';
+    const text = document.createElement('span');
+    text.textContent = UPDATE_AVAILABLE_TEXT;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = UPDATE_RELOAD_LABEL;
+    button.style.cssText =
+      'flex-shrink:0;min-height:44px;padding:8px 16px;border-radius:8px;' +
+      'background:#5AF0B3;color:#003825;font-weight:600;font-size:14px;';
+    button.addEventListener('click', () => {
+      if (updateFlow?.confirmReload()) showToast(UPDATE_RELOAD_LABEL + '…');
+    });
+    banner.append(text, button);
+    document.body.appendChild(banner);
   }
 }
 
@@ -219,25 +259,36 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#attach-proof-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    const msg = await saveAttachedProof(
-      {
-        billId: state.attachProof.billId,
-        method,
-        paymentRef,
-        proofThumb: state.attachProof.proofThumb,
-        proofImage: state.attachProof.proofImage,
-      },
-      state,
+    const result = await guardWrite(() =>
+      saveAttachedProof(
+        {
+          billId: state.attachProof.billId,
+          method,
+          paymentRef,
+          proofThumb: state.attachProof.proofThumb,
+          proofImage: state.attachProof.proofImage,
+        },
+        state,
+      ),
     );
+    if (!result.ok) {
+      // Keep the sheet open with the typed reference and attached photo.
+      showToast(result.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (result.value) showToast(result.value);
     return;
   }
   if (action === 'undo-paid' && code) {
     if (!window.confirm('Batalkan status lunas kamar ini? Bukti yang tersimpan ikut dihapus.')) return;
-    const msg = await undoMarkPaid(code, state);
+    const result = await guardWrite(() => undoMarkPaid(code, state));
+    if (!result.ok) {
+      showToast(result.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (result.value) showToast(result.value);
     return;
   }
   if (action === 'close-mark-paid') {
@@ -252,18 +303,25 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#mark-paid-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    const msg = await completeMarkPaid(
-      state.markPaid.code,
-      {
-        method,
-        paymentRef,
-        proofThumb: state.markPaid.proofThumb,
-        proofImage: state.markPaid.proofImage,
-      },
-      state,
+    const result = await guardWrite(() =>
+      completeMarkPaid(
+        state.markPaid.code,
+        {
+          method,
+          paymentRef,
+          proofThumb: state.markPaid.proofThumb,
+          proofImage: state.markPaid.proofImage,
+        },
+        state,
+      ),
     );
+    if (!result.ok) {
+      // Keep the sheet open with the typed reference and attached photo.
+      showToast(result.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (result.value) showToast(result.value);
     return;
   }
   if (action === 'wa-reminder' && code) {
@@ -378,18 +436,13 @@ async function handleSubmit(event) {
   event.preventDefault();
   const code = form.dataset.code;
   const fd = new FormData(form);
-  const room = await getRoom(code);
-  if (!room) return;
-  let updated;
-  try {
-    updated = normalizeRoomOnSave(room, fd);
-  } catch (err) {
-    // Invalid tariff / due date: tell the user and do not save the room.
-    showToast(err.message || 'Data kamar tidak valid', 3500);
+  const result = await saveRoomEdit(code, fd);
+  if (!result.ok) {
+    // Stay on the edit form with the typed values; nothing is replaced.
+    if (result.message) showToast(result.message, result.invalid ? 3500 : 4000);
     return;
   }
-  await putRoom(updated);
-  await syncBillAfterRoomSave(code, updated);
+  const updated = result.room;
   showToast(isRoomVacant(updated) ? `${code} disimpan (kosong)` : `Data ${code} disimpan`);
   const setup = await getMeta('setupComplete');
   if (setup?.value !== true) navigate('#/setup');
@@ -498,12 +551,15 @@ async function boot() {
   await render();
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
-    // A new service worker version activated: reload once so the fresh code shows.
+    updateFlow = createUpdateFlow({
+      hadController,
+      reload: () => location.reload(),
+    });
+    // A new service worker never reloads the page on its own: an open sheet or a
+    // half-typed form would lose the user's input. Offer the banner instead; the
+    // reload only runs when the user taps "Muat ulang".
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !window.__koskuReloading) {
-        window.__koskuReloading = true;
-        location.reload();
-      }
+      if (updateFlow.offerOnControllerChange()) showUpdateBanner();
     });
     try {
       await navigator.serviceWorker.register('./sw.js');
