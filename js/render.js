@@ -4,6 +4,7 @@ import {
   getBill,
   getBillsForPeriod,
   getBillsForRoom,
+  getMeta,
 } from './db.js';
 import {
   formatRupiah,
@@ -28,7 +29,10 @@ import {
   advanceYearOptions,
   monthName,
 } from './advance-ui.js';
+import { buildTodayReminders } from './reminders.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
+import { backupStatus, backupStatusLine } from './export-flow.js';
+import { storagePersistLabel, storageUsageLabel } from './storage-info.js';
 import { shellStatusLabel } from './sw-status.js';
 
 // Icon-only sheet close buttons: 44px hit target; -mr-sm keeps the glyph where it was.
@@ -117,6 +121,25 @@ export async function renderDashboard(appEl, state) {
     const status = paymentStatus(bill || { status: 'unpaid' }, due, now);
     return { room, bill, status, due };
   });
+  // "Pengingat hari ini": unpaid current-period bills that are overdue, due today or
+  // due within 3 days. Only stored bill data is used — no bill is created or moved.
+  const reminders = buildTodayReminders({ rooms, bills, today: now });
+  const reminderRows = reminders
+    .map(
+      (r) => `<button type="button" data-action="open-detail" data-code="${escapeHtml(r.code)}" class="w-full flex items-center justify-between gap-sm px-md py-sm rounded bg-surface-container-high border border-outline-variant text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="font-mono text-mono-md text-primary shrink-0">${escapeHtml(r.code)}</span>
+          <span class="font-body text-body-sm text-on-surface flex-1 min-w-0 truncate">${escapeHtml(r.tenantName)}</span>
+          <span class="font-mono text-mono-sm text-on-surface tabular-nums shrink-0">${formatRupiah(r.amount)}</span>
+          <span class="${r.status.badgeClass}">${escapeHtml(r.status.label)}</span>
+        </button>`,
+    )
+    .join('');
+  const reminderSection = reminders.length
+    ? `<details class="rounded bg-surface-container border border-outline-variant"${reminders.length <= 3 ? ' open' : ''}>
+        <summary class="flex items-center justify-between gap-sm px-md py-sm cursor-pointer font-label text-label-lg text-on-surface"><span>Pengingat hari ini</span><span class="font-mono text-mono-sm text-primary tabular-nums">${reminders.length} kamar</span></summary>
+        <div class="flex flex-col gap-xs px-md pb-md">${reminderRows}</div>
+      </details>`
+    : '';
   let paidCount = 0;
   let unpaidCount = 0;
   let vacantCount = 0;
@@ -162,15 +185,28 @@ export async function renderDashboard(appEl, state) {
     const cls = active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high';
     return `<button type="button" data-action="set-filter" data-filter="${f}" class="inline-flex min-h-[44px] items-center px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${cls}">${label}</button>`;
   };
+  // Backup health: nudge only when there is no backup yet or the last one is stale.
+  const lastExport = await getMeta('lastExportAt');
+  const backup = backupStatus(lastExport?.value ?? null, now);
+  const backupNudge = backup.stale
+    ? `<button type="button" data-action="open-kelola" class="w-full flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant text-left">
+          <span class="flex flex-col gap-xs min-w-0">
+            <span class="font-label text-label-sm text-warning">${escapeHtml(backupStatusLine(backup))}</span>
+            <span class="font-body text-body-sm text-on-surface-variant">${escapeHtml(backup.nudge || '')}</span>
+          </span>
+          <span class="material-symbols-outlined text-primary shrink-0" aria-hidden="true">backup</span>
+        </button>`
+    : '';
   appEl.innerHTML = `
     <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
       ${shellHeader({ tab: 'kamar', subtitle })}
       <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+        ${reminderSection}
         <article class="flex flex-col gap-md p-lg rounded bg-surface-container border border-outline-variant">
           <header class="flex items-center justify-between"><h2 class="font-label text-label-sm text-on-surface-variant">Pemasukan ${monthLabel(year, monthIndex).split(' ')[0]}</h2><span class="font-mono text-mono-sm text-primary tabular-nums">${paidCount}/${occupiedCount || 0} Lunas</span></header>
           <p class="font-display text-display-lg-mobile text-on-surface tabular-nums">${formatRupiah(collected)}</p>
           <p class="font-body text-body-sm text-on-surface-variant">${remainingText}</p>
-        </article>
+        </article>${backupNudge}
         <section class="flex gap-sm overflow-x-auto">${filterBtn('all', `Semua (${rooms.length})`)}${filterBtn('unpaid', `Belum Bayar (${unpaidCount})`)}${filterBtn('paid', `Lunas (${paidCount})`)}${filterBtn('vacant', `Kosong (${vacantCount})`)}</section>
         <section class="flex flex-col gap-md">${cards}</section>
       </main>
@@ -352,17 +388,34 @@ export async function renderEdit(appEl, code) {
   return true;
 }
 
-export async function renderKelola(appEl, shellStatus = null) {
+export async function renderKelola(appEl, shellStatus = null, storage = null) {
   const rooms = await getAllRooms();
+  const lastExport = await getMeta('lastExportAt');
+  const backup = backupStatus(lastExport?.value ?? null, new Date());
+  const usageLabel = storageUsageLabel(storage);
+  const persistLabel = storagePersistLabel(storage);
+  const storageNote = usageLabel
+    ? `Terpakai: ${escapeHtml(usageLabel)}`
+    : 'Perkiraan pemakaian tidak tersedia di browser ini';
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-sm">
         <p class="font-body text-body-sm text-on-surface-variant">Backup JSON ke Files/iCloud. Saat tandai lunas, foto bukti tersimpan di HP (IndexedDB).</p>
-        <button type="button" data-action="export-data" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Ekspor Backup</button>
+        <p class="font-body text-body-sm ${backup.stale ? 'text-warning' : 'text-on-surface-variant'}">${escapeHtml(backupStatusLine(backup))}</p>
+        ${backup.nudge ? `<p class="font-body text-body-sm text-warning">${escapeHtml(backup.nudge)}</p>` : ''}
+        <button type="button" data-action="export-data" data-mode="compact" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Ekspor ringkas</button>
+        <p class="font-body text-body-sm text-on-surface-variant">Ringkas tanpa foto penuh — lebih kecil, mudah disimpan. Foto kecil bukti tetap ikut.</p>
+        <button type="button" data-action="export-data" data-mode="full" class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-on-surface font-label text-label-lg">Ekspor lengkap</button>
+        <p class="font-body text-body-sm text-on-surface-variant">Lengkap dengan semua foto bukti — file lebih besar.</p>
         <label class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-center font-label text-label-lg cursor-pointer">Impor Backup<input type="file" accept=".json,application/json" data-action="import-file" class="hidden" /></label>
         <button type="button" data-action="reset-empty-rooms" class="w-full py-md rounded border border-outline-variant text-warning font-label text-label-lg">Reset ke 10 kamar kosong</button>
         <p class="font-body text-body-sm text-on-surface-variant">Hapus data demo/tagihan lama di HP ini (ekspor backup dulu kalau perlu).</p>
+      </section>
+      <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-xs">
+        <h2 class="font-title text-title-md text-on-surface">Penyimpanan HP</h2>
+        <p class="font-body text-body-sm text-on-surface-variant">${storageNote}</p>
+        ${persistLabel ? `<p class="font-body text-body-sm ${storage?.persisted === true ? 'text-on-surface-variant' : 'text-warning'}">${escapeHtml(persistLabel)}</p>` : ''}
       </section>
       <section class="flex flex-col gap-md">${rooms.map((r) => `<button type="button" data-action="open-edit" data-code="${r.code}" class="flex justify-between p-md rounded bg-surface-container border border-outline-variant text-left"><span class="font-mono text-primary">${r.code}</span><span class="font-title text-title-md flex-1 mx-md">${escapeHtml(roomDisplayName(r))}</span><span class="font-mono text-mono-sm">${formatRupiah(r.rent)}</span></button>`).join('')}</section>
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-xs">
