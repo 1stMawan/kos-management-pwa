@@ -1,7 +1,6 @@
 import {
   getAllRooms,
   getRoom,
-  getBill,
   getBillsForPeriod,
   getBillsForRoom,
 } from './db.js';
@@ -23,9 +22,80 @@ import { shellHeader } from './shell.js';
 import { PAYMENT_METHODS } from './actions.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 import { shellStatusLabel } from './sw-status.js';
+import {
+  backfillOffer,
+  markPaidPeriodLabel,
+  tagihanRows,
+} from './billing-view.js';
 
 // Icon-only sheet close buttons: 44px hit target; -mr-sm keeps the glyph where it was.
 const closeBtnCls = '-mr-sm inline-flex w-11 h-11 items-center justify-center rounded';
+
+const badgePaidCls =
+  'px-sm py-xs rounded-full bg-surface-container-high text-primary font-label text-label-sm';
+const badgeUnpaidCls =
+  'px-sm py-xs rounded-full bg-error-container text-on-error-container font-label text-label-sm';
+const rowActionCls =
+  'inline-flex min-h-[44px] items-center justify-center px-md py-sm rounded font-label text-label-sm transition-colors duration-state-change ease-state-change';
+
+/** One row of the room's "Tagihan" list: month, amount, status badge and its actions. */
+function tagihanRowHtml(row) {
+  const badge = row.isPaid
+    ? `<span class="${badgePaidCls}">Lunas</span>`
+    : `<span class="${badgeUnpaidCls}">Belum lunas</span>`;
+  const currentChip = row.isCurrent
+    ? '<span class="px-sm py-xs rounded-full border border-outline-variant text-on-surface-variant font-label text-label-sm">Bulan ini</span>'
+    : '';
+  const actions = [];
+  if (row.canMarkPaid) {
+    actions.push(
+      `<button type="button" data-action="mark-paid-bill" data-id="${row.id}" class="${rowActionCls} bg-primary text-on-primary hover:bg-primary-container">Tandai lunas</button>`,
+    );
+  }
+  if (row.canView) {
+    actions.push(
+      `<button type="button" data-action="view-proof" data-id="${row.id}" class="${rowActionCls} border border-outline-variant text-primary hover:bg-surface-container-high">${row.hasProof ? 'Lihat bukti' : 'Rincian'}</button>`,
+    );
+  }
+  if (row.canUndo) {
+    actions.push(
+      `<button type="button" data-action="undo-paid-bill" data-id="${row.id}" aria-label="Batalkan status lunas ${escapeHtml(row.label)}" class="${rowActionCls} border border-outline-variant text-on-surface-variant hover:bg-surface-container-high">Batalkan lunas</button>`,
+    );
+  }
+  return `<article class="flex flex-col gap-sm p-md rounded bg-surface-container-low border border-outline-variant" data-bill-id="${row.id}">
+      <div class="flex items-start justify-between gap-sm">
+        <div class="min-w-0">
+          <p class="flex flex-wrap items-center gap-sm font-title text-title-md text-on-surface">${escapeHtml(row.label)} ${currentChip}</p>
+          <p class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${row.amountLabel}</p>
+        </div>
+        ${badge}
+      </div>
+      ${actions.length ? `<div class="flex flex-wrap gap-sm">${actions.join('')}</div>` : ''}
+    </article>`;
+}
+
+/**
+ * Room "Tagihan" section: every stored bill newest first, plus the missing-bill backfill
+ * action for a non-vacant room with at least one month without a bill.
+ */
+function tagihanSectionHtml({ code, room, bills, currentPeriod, today }) {
+  const rows = tagihanRows(bills, currentPeriod);
+  const offer = backfillOffer({ room, bills, today });
+  const backfillBtn = offer.offer
+    ? `<button type="button" data-action="open-backfill" data-code="${code}" class="w-full inline-flex min-h-[44px] items-center justify-center gap-sm py-md rounded border border-dashed border-outline-variant text-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-high"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">event_repeat</span>Buat tagihan terlewat (${offer.missingCount} bulan)</button>`
+    : '';
+  const body = rows.length
+    ? `<div class="flex flex-col gap-sm">${rows.map(tagihanRowHtml).join('')}</div>`
+    : '<p class="font-body text-body-sm text-on-surface-variant">Belum ada tagihan tersimpan.</p>';
+  return `<section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md" aria-labelledby="tagihan-heading">
+        <div class="flex items-center justify-between gap-sm">
+          <h2 id="tagihan-heading" class="font-title text-title-md text-on-surface">Tagihan</h2>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${rows.length} bulan</span>
+        </div>
+        ${body}
+        ${backfillBtn}
+      </section>`;
+}
 
 function sortEntries(entries) {
   const priority = { overdue: 0, today: 1, soon: 2, ok: 3, paid: 4, vacant: 5 };
@@ -238,6 +308,9 @@ export async function renderDetail(appEl, code) {
   const room = await getRoom(code);
   if (!room) { appEl.innerHTML = ''; return false; }
   if (isRoomVacant(room)) {
+    const vacantNow = new Date();
+    const vacantPeriod = periodKey(vacantNow.getFullYear(), vacantNow.getMonth());
+    const storedBills = await getBillsForRoom(code);
     appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
       <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
@@ -252,18 +325,19 @@ export async function renderDetail(appEl, code) {
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(room.amenities)}</p>
         <button type="button" data-action="open-edit" data-code="${code}" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Isi data penghuni</button>
       </article>
+      ${storedBills.length ? tagihanSectionHtml({ code, room, bills: storedBills, currentPeriod: vacantPeriod, today: vacantNow }) : ''}
     </main></div>`;
     return true;
   }
   const now = new Date();
   const period = periodKey(now.getFullYear(), now.getMonth());
-  const bill = await getBill(billId(code, period));
+  const bills = await getBillsForRoom(code);
+  const bill = bills.find((b) => b.id === billId(code, period));
   const due = bill ? new Date(bill.dueDate) : dueDateForPeriod(now.getFullYear(), now.getMonth(), room.dueDay);
   const status = paymentStatus(bill || { status: 'unpaid' }, due, now);
   const { year, monthIndex } = parsePeriod(period);
   const nextM = monthIndex === 11 ? 0 : monthIndex + 1;
   const nextY = monthIndex === 11 ? year + 1 : year;
-  const history = (await getBillsForRoom(code)).filter((b) => b.status === 'paid').sort((a, b) => b.period.localeCompare(a.period)).slice(0, 3);
   const occ = [room.occupation, room.area].filter(Boolean).join(' • ');
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
@@ -286,7 +360,7 @@ export async function renderDetail(appEl, code) {
         <div class="flex justify-between"><span class="font-body text-body-sm text-on-surface-variant">Tarif kamar</span><span class="font-mono text-mono-md tabular-nums">${formatRupiah(room.rent)} / bln</span></div>
         ${room.emergencyName ? `<div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Kontak darurat</span><span class="font-body text-body-sm">${escapeHtml(room.emergencyName)}${room.emergencyPhone ? ` • ${formatPhoneDisplay(room.emergencyPhone)}` : ''}</span></div>` : ''}
       </section>
-      <section class="flex flex-col gap-sm">${history.map((b) => { const pr = parsePeriod(b.period); return `<div class="flex justify-between p-md rounded bg-surface-container-low border border-outline-variant"><span>${monthLabel(pr.year, pr.monthIndex)}</span><span class="font-mono text-mono-sm text-primary">${formatRupiah(b.amount)}</span></div>`; }).join('') || '<p class="text-on-surface-variant text-body-sm">Belum ada riwayat.</p>'}</section>
+      ${tagihanSectionHtml({ code, room, bills, currentPeriod: period, today: now })}
     </main></div>`;
   return true;
 }
@@ -378,6 +452,7 @@ export function renderOverlay(overlayEl, state) {
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
         <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Tandai lunas</h2><button type="button" data-action="close-mark-paid" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
+        <p class="font-label text-label-sm text-on-surface-variant">${escapeHtml(markPaidPeriodLabel(m))}</p>
         <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
         <form id="mark-paid-form" class="flex flex-col gap-md" onsubmit="return false">
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Cara bayar</span>
@@ -389,6 +464,57 @@ export function renderOverlay(overlayEl, state) {
             <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
           <button type="button" data-action="confirm-mark-paid" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan & tandai lunas</button>
         </form>
+      </div></div>`;
+  }
+  if (state.backfill) {
+    const b = state.backfill;
+    const options = (b.options || [])
+      .map((p) => {
+        const pr = parsePeriod(p);
+        return `<option value="${p}" ${p === b.startPeriod ? 'selected' : ''}>${monthLabel(pr.year, pr.monthIndex)}</option>`;
+      })
+      .join('');
+    const endOptions = (b.options || [])
+      .map((p) => {
+        const pr = parsePeriod(p);
+        return `<option value="${p}" ${p === b.endPeriod ? 'selected' : ''}>${monthLabel(pr.year, pr.monthIndex)}</option>`;
+      })
+      .join('');
+    let previewHtml = '';
+    if (b.preview && !b.preview.ok) {
+      previewHtml = `<p class="font-body text-body-sm text-error" role="alert">${escapeHtml(b.preview.error || 'Rentang tidak valid')}</p>`;
+    } else if (b.preview && b.preview.missing.length === 0) {
+      previewHtml = `<p class="font-body text-body-sm text-on-surface-variant">Semua bulan di rentang ini sudah punya tagihan.</p>`;
+    } else if (b.preview) {
+      previewHtml = `<div class="flex flex-col gap-xs">
+          <p class="font-label text-label-sm text-on-surface-variant">Tagihan yang akan dibuat (${b.preview.missing.length})</p>
+          <ul class="flex flex-col gap-xs">${b.preview.missing
+            .map(
+              (row) =>
+                `<li class="flex justify-between gap-sm font-body text-body-md"><span>${escapeHtml(row.label)}</span><span class="font-mono text-mono-sm tabular-nums">${row.amountLabel}</span></li>`,
+            )
+            .join('')}</ul>
+          <div class="flex justify-between gap-sm pt-sm border-t border-outline-variant"><span class="font-label text-label-sm">Total</span><span class="font-mono text-mono-md tabular-nums">${b.preview.totalLabel}</span></div>
+        </div>`;
+    }
+    const missingCount = b.preview?.ok ? b.preview.missing.length : 0;
+    const canConfirm = !b.running && missingCount > 0;
+    const confirmLabel = b.running ? 'Menyimpan…' : missingCount > 0 ? `Buat ${missingCount} tagihan` : 'Buat tagihan';
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-backfill">
+      <div class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Buat tagihan terlewat</h2><button type="button" data-action="close-backfill" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(b.tenantName)} • ${escapeHtml(b.code)}</p>
+        <div class="grid grid-cols-2 gap-md">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Mulai bulan</span>
+            <select name="startPeriod" data-action="backfill-range" ${b.running ? 'disabled' : ''} class="${inputCls}">${options}</select></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Sampai bulan</span>
+            <select name="endPeriod" data-action="backfill-range" ${b.running ? 'disabled' : ''} class="${inputCls}">${endOptions}</select></label>
+        </div>
+        <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-sm">${previewHtml}</div>
+        <p class="font-body text-body-sm text-on-surface-variant">Bulan yang sudah punya tagihan akan dilewati.</p>
+        ${b.error ? `<p class="font-body text-body-sm text-error" role="alert">${escapeHtml(b.error)}</p>` : ''}
+        <button type="button" data-action="confirm-backfill" ${canConfirm ? '' : 'disabled'} class="w-full min-h-[44px] py-md rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change ${canConfirm ? 'hover:bg-primary-container' : 'opacity-50'}">${confirmLabel}</button>
+        <button type="button" data-action="close-backfill" ${b.running ? 'disabled' : ''} class="w-full min-h-[44px] py-md rounded border border-outline-variant text-on-surface-variant font-label text-label-lg">Batal</button>
       </div></div>`;
   }
   if (state.attachProof) {
