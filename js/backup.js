@@ -23,6 +23,80 @@ function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const BILL_STATUSES = new Set(['paid', 'unpaid']);
+
+/** A proof photo is a JPEG data URL, an empty string, or null (no photo). */
+function isDataUrlOrEmpty(value) {
+  if (value === null || value === '') return true;
+  if (typeof value !== 'string') return false;
+  return value.startsWith('data:') && value.length > 5 && value !== 'data:,';
+}
+
+/**
+ * Field-level checks for one bill (beyond the required id/roomCode).
+ * Every optional field is validated only when present so older backups keep loading.
+ * @returns {{code: string, message: string}[]}
+ */
+function validateBillFields(bill, index, roomCode) {
+  const errors = [];
+  const where = `Data tagihan ke-${index + 1}`;
+  const has = (key) => Object.prototype.hasOwnProperty.call(bill, key) && bill[key] !== undefined;
+  const id = bill.id.trim();
+
+  if (has('period')) {
+    if (typeof bill.period !== 'string' || !PERIOD_RE.test(bill.period)) {
+      errors.push(
+        makeError(
+          'BILL_INVALID',
+          `${where} tidak valid: periode (period) harus berformat YYYY-MM, mis. 2026-12.`,
+        ),
+      );
+    } else if (id !== `${roomCode}_${bill.period}`) {
+      errors.push(
+        makeError(
+          'BILL_INVALID',
+          `${where} tidak valid: id tagihan "${id}" tidak cocok dengan kamar "${roomCode}" dan periode "${bill.period}" (seharusnya "${roomCode}_${bill.period}").`,
+        ),
+      );
+    }
+  }
+  if (has('status') && !BILL_STATUSES.has(bill.status)) {
+    errors.push(
+      makeError('BILL_INVALID', `${where} tidak valid: status harus "paid" atau "unpaid".`),
+    );
+  }
+  if (
+    has('amount') &&
+    (typeof bill.amount !== 'number' || !Number.isFinite(bill.amount) || bill.amount < 0)
+  ) {
+    errors.push(
+      makeError('BILL_INVALID', `${where} tidak valid: jumlah (amount) harus angka 0 atau lebih.`),
+    );
+  }
+  if (has('dueDate') && (typeof bill.dueDate !== 'string' || Number.isNaN(Date.parse(bill.dueDate)))) {
+    errors.push(
+      makeError('BILL_INVALID', `${where} tidak valid: tanggal jatuh tempo (dueDate) tidak bisa dibaca.`),
+    );
+  }
+  for (const [key, label] of [
+    ['proofThumb', 'foto bukti kecil (proofThumb)'],
+    ['proofImage', 'foto bukti (proofImage)'],
+  ]) {
+    if (has(key) && !isDataUrlOrEmpty(bill[key])) {
+      errors.push(
+        makeError('BILL_INVALID', `${where} tidak valid: ${label} harus berupa data URL gambar atau kosong.`),
+      );
+    }
+  }
+  if (has('tenantName') && typeof bill.tenantName !== 'string') {
+    errors.push(
+      makeError('BILL_INVALID', `${where} tidak valid: nama penghuni (tenantName) harus berupa teks.`),
+    );
+  }
+  return errors;
+}
+
 function emptySummary() {
   return { version: null, exportedAt: null, roomCount: 0, billCount: 0 };
 }
@@ -130,6 +204,7 @@ export function validateSnapshot(data) {
           ),
         );
       }
+      errors.push(...validateBillFields(bill, index, roomCode));
     });
   }
 

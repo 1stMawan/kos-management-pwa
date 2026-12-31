@@ -297,7 +297,7 @@ async function handleClick(event) {
     if (bill && room) {
       state.proof = {
         roomCode: bill.roomCode,
-        tenantName: roomDisplayName(room),
+        tenantName: bill.tenantName || roomDisplayName(room),
         amount: bill.amount,
         proofThumb: bill.proofThumb,
         proofImage: bill.proofImage,
@@ -380,7 +380,14 @@ async function handleSubmit(event) {
   const fd = new FormData(form);
   const room = await getRoom(code);
   if (!room) return;
-  const updated = normalizeRoomOnSave(room, fd);
+  let updated;
+  try {
+    updated = normalizeRoomOnSave(room, fd);
+  } catch (err) {
+    // Invalid tariff / due date: tell the user and do not save the room.
+    showToast(err.message || 'Data kamar tidak valid', 3500);
+    return;
+  }
   await putRoom(updated);
   await syncBillAfterRoomSave(code, updated);
   showToast(isRoomVacant(updated) ? `${code} disimpan (kosong)` : `Data ${code} disimpan`);

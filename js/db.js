@@ -109,6 +109,11 @@ export async function putBill(bill) {
   return requestToPromise(t.objectStore('bills').put(bill));
 }
 
+export async function deleteBill(id) {
+  const t = await tx(['bills'], 'readwrite');
+  return requestToPromise(t.objectStore('bills').delete(id));
+}
+
 export async function getBillsForPeriod(period) {
   const t = await tx(['bills']);
   const store = t.objectStore('bills');
@@ -175,4 +180,7 @@ export async function importSnapshot(data, { replace = true } = {}) {
     t.objectStore('meta').put({ key: 'setupComplete', value: true }),
   );
   await requestToPromise(t.objectStore('meta').put({ key: 'demoData', value: false }));
+  // The imported dataset is complete: mark it seeded so ensureSeeded() never lays the
+  // 10 default rooms over the imported rooms on the next launch.
+  await requestToPromise(t.objectStore('meta').put({ key: 'seeded', value: true }));
 }

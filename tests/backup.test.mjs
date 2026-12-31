@@ -254,3 +254,109 @@ test('validateSnapshot collects every problem and parseBackupText returns no dat
     billCount: 3,
   });
 });
+
+test('validateSnapshot rejects poisoned bill fields with BILL_INVALID and Indonesian messages', () => {
+  const base = () => ({
+    ...validSnapshot(),
+    bills: [
+      {
+        id: 'K01_2026-12',
+        roomCode: 'K01',
+        period: '2026-12',
+        amount: 1250000,
+        status: 'unpaid',
+      },
+    ],
+  });
+  const cases = [
+    { name: 'month 13', patch: { period: '2026-13' }, expected: /periode \(period\) harus berformat YYYY-MM/ },
+    { name: 'short month', patch: { period: '2026-1' }, expected: /YYYY-MM/ },
+    { name: 'unknown status', patch: { status: 'lunas' }, expected: /status harus "paid" atau "unpaid"/ },
+    { name: 'NaN amount', patch: { amount: Number.NaN }, expected: /jumlah \(amount\) harus angka 0 atau lebih/ },
+    { name: 'negative amount', patch: { amount: -1 }, expected: /jumlah \(amount\)/ },
+    { name: 'unparseable dueDate', patch: { dueDate: 'bukan tanggal' }, expected: /tanggal jatuh tempo \(dueDate\)/ },
+    { name: 'numeric proofThumb', patch: { proofThumb: 123 }, expected: /proofThumb/ },
+    { name: 'javascript proofImage', patch: { proofImage: 'javascript:alert(1)' }, expected: /proofImage/ },
+    { name: 'empty data url proofThumb', patch: { proofThumb: 'data:,' }, expected: /proofThumb/ },
+    { name: 'numeric tenantName', patch: { tenantName: 42 }, expected: /tenantName/ },
+  ];
+  for (const c of cases) {
+    const snapshot = base();
+    Object.assign(snapshot.bills[0], c.patch);
+    const result = validateSnapshot(snapshot);
+    assert.equal(result.ok, false, c.name);
+    const billErrors = result.errors.filter((e) => e.code === 'BILL_INVALID');
+    assert.equal(
+      billErrors.length,
+      1,
+      `${c.name}: expected one BILL_INVALID, got ${codes(result).join(', ')}`,
+    );
+    assertIndonesianMessage(billErrors[0]);
+    assert.match(billErrors[0].message, c.expected, c.name);
+  }
+
+  // Several bad fields on one bill are all reported, not just the first one.
+  const multi = base();
+  Object.assign(multi.bills[0], { period: '2026-13', status: 'lunas', amount: -5 });
+  const multiResult = validateSnapshot(multi);
+  assert.equal(multiResult.ok, false);
+  assert.equal(multiResult.errors.filter((e) => e.code === 'BILL_INVALID').length, 3);
+});
+
+test('validateSnapshot rejects a bill whose id does not match roomCode_period with BILL_INVALID', () => {
+  const snapshot = validSnapshot();
+  snapshot.bills = [
+    { id: 'K01_2026-11', roomCode: 'K01', period: '2026-12', amount: 1250000, status: 'unpaid' },
+    { id: 'K02_2026-12', roomCode: 'K01', period: '2026-12', amount: 1250000, status: 'unpaid' },
+  ];
+
+  const result = validateSnapshot(snapshot);
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(codes(result), ['BILL_INVALID', 'BILL_INVALID']);
+  result.errors.forEach(assertIndonesianMessage);
+  assert.match(result.errors[0].message, /K01_2026-11/);
+  assert.match(result.errors[0].message, /seharusnya "K01_2026-12"/);
+  assert.match(result.errors[1].message, /K02_2026-12/);
+});
+
+test('validateSnapshot accepts valid optional bill fields and compact backups without proofImage', () => {
+  const snapshot = validSnapshot();
+  snapshot.bills = [
+    {
+      id: 'K01_2026-12',
+      roomCode: 'K01',
+      period: '2026-12',
+      tenantName: 'Bu Sri',
+      amount: 1250000,
+      dueDate: '2026-12-05T00:00:00.000Z',
+      status: 'paid',
+      paidAt: '2026-12-05T03:00:00.000Z',
+      paymentMethod: 'Transfer BCA',
+      paymentRef: 'TRX-1',
+      paymentNote: 'Transfer BCA • TRX-1',
+      proofThumb: 'data:image/jpeg;base64,THUMB',
+      // compact export: proofImage omitted, thumb kept
+    },
+    {
+      id: 'K02_2026-12',
+      roomCode: 'K02',
+      period: '2026-12',
+      tenantName: '',
+      amount: 0,
+      dueDate: '2026-12-10T00:00:00.000Z',
+      status: 'unpaid',
+      proofThumb: '',
+      proofImage: null,
+    },
+  ];
+
+  const result = validateSnapshot(snapshot);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.errors, []);
+
+  const parsed = parseBackupText(JSON.stringify(snapshot));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.bills[0].proofImage, undefined);
+  assert.equal(parsed.data.bills[0].proofThumb, 'data:image/jpeg;base64,THUMB');
+});

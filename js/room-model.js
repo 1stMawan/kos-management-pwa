@@ -48,6 +48,19 @@ export function normalizeRoomOnSave(room, fd) {
   const vacantToggle = fd.get('vacant') === 'on';
   const vacant = vacantToggle || !tenantName;
 
+  // Validate rent/dueDay instead of silently clamping: a clamped typo would be
+  // saved as a wrong tariff or due date with no way for the user to notice.
+  const rentRaw = String(fd.get('rent') ?? '').trim();
+  const rent = Number(rentRaw);
+  if (rentRaw === '' || !Number.isFinite(rent) || rent < 0) {
+    throw new Error('Tarif sewa tidak valid — isi angka 0 atau lebih');
+  }
+  const dueDayRaw = String(fd.get('dueDay') ?? '').trim();
+  const dueDay = Number(dueDayRaw);
+  if (dueDayRaw === '' || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
+    throw new Error('Tanggal jatuh tempo harus angka bulat 1–31');
+  }
+
   return {
     ...room,
     vacant,
@@ -58,8 +71,8 @@ export function normalizeRoomOnSave(room, fd) {
     moveInDate: vacant ? null : String(fd.get('moveInDate') || '').trim() || null,
     emergencyName: vacant ? null : String(fd.get('emergencyName') || '').trim() || null,
     emergencyPhone: vacant ? null : String(fd.get('emergencyPhone') || '').trim() || null,
-    rent: Number(fd.get('rent')),
-    dueDay: Number(fd.get('dueDay')),
+    rent,
+    dueDay,
     amenities: String(fd.get('amenities') || '').trim() || room.amenities,
   };
 }
