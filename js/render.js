@@ -21,6 +21,13 @@ import {
 } from './utils.js';
 import { shellHeader } from './shell.js';
 import { PAYMENT_METHODS } from './actions.js';
+import {
+  ADVANCE_MAX_MONTHS,
+  ADVANCE_MIN_MONTHS,
+  advanceSummary,
+  advanceYearOptions,
+  monthName,
+} from './advance-ui.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 import { shellStatusLabel } from './sw-status.js';
 
@@ -276,6 +283,7 @@ export async function renderDetail(appEl, code) {
         <p class="font-body text-body-sm text-on-surface-variant">Jatuh tempo setiap tanggal ${room.dueDay} • Periode ${escapeHtml(monthLabel(year, monthIndex))}</p>
         ${bill?.status === 'paid' ? `<p class="font-body text-body-sm text-on-surface-variant">Dibayar ${escapeHtml(formatPaidDateTime(bill.paidAt))}<br/>${escapeHtml(paymentLabel(bill))}</p>${bill.proofThumb || bill.proofImage ? `<button type="button" data-action="view-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-outline-variant text-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-high">Lihat bukti transfer</button>` : `<button type="button" data-action="attach-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-outline-variant text-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-high">Lampirkan bukti transfer</button>`}<button type="button" data-action="attach-proof" data-id="${bill.id}" class="w-full py-sm rounded border border-dashed border-outline-variant text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">Ubah bukti / referensi</button><button type="button" data-action="undo-paid" data-code="${code}" class="w-full py-md rounded border border-outline-variant text-on-surface-variant font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">Batalkan status lunas</button>` : `<button type="button" data-action="mark-paid" data-code="${code}" class="w-full inline-flex items-center justify-center gap-sm py-md rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-container"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">check_circle</span>Tandai Lunas Sekarang</button>`}
         <button type="button" data-action="wa-reminder" data-code="${code}" class="w-full inline-flex items-center justify-center gap-sm py-md rounded border border-outline-variant bg-surface-container-high text-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">chat</span>Kirim Pengingat WhatsApp</button>
+        <button type="button" data-action="open-advance" data-code="${code}" class="w-full min-h-[44px] inline-flex items-center justify-center gap-sm py-md rounded border border-outline-variant bg-surface-container-high text-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest"><span class="material-symbols-outlined text-headline-md" aria-hidden="true">payments</span>Bayar lanjut</button>
       </article>
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md">
         <div class="flex justify-between gap-md pb-md border-b border-outline-variant">
@@ -413,6 +421,78 @@ export function renderOverlay(overlayEl, state) {
             ${preview}
             <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
           <button type="button" data-action="confirm-attach-proof" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan</button>
+        </form>
+      </div></div>`;
+  }
+  if (state.advance) {
+    const s = state.advance;
+    const f = s.form;
+    const summary = advanceSummary({ room: s.room, bills: s.bills, form: f });
+    const monthOpts = [];
+    for (let m = ADVANCE_MIN_MONTHS; m <= ADVANCE_MAX_MONTHS; m += 1) {
+      monthOpts.push(`<option value="${m}" ${f.months === m ? 'selected' : ''}>${m} bulan</option>`);
+    }
+    const { year: startYear, monthIndex: startMonthIndex } = parsePeriod(f.startPeriod);
+    const startMonthOpts = Array.from(
+      { length: 12 },
+      (_, i) => `<option value="${i + 1}" ${startMonthIndex === i ? 'selected' : ''}>${escapeHtml(monthName(i))}</option>`,
+    ).join('');
+    const startYearOpts = advanceYearOptions(f.startPeriod)
+      .map((y) => `<option value="${y}" ${startYear === y ? 'selected' : ''}>${y}</option>`)
+      .join('');
+    const methodOpts = PAYMENT_METHODS.map(
+      (opt) => `<option value="${escapeHtml(opt)}" ${f.method === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`,
+    ).join('');
+    const preview = f.preview
+      ? `<img src="${f.preview}" alt="Pratinjau bukti" class="w-full max-h-40 object-cover rounded-sm border border-outline-variant" />`
+      : `<p class="font-body text-body-sm text-on-surface-variant">Opsional — satu foto bukti untuk semua bulan yang dibayar.</p>`;
+    const rows = summary.rows
+      .map(
+        (r) =>
+          `<div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface">${escapeHtml(r.label)}</span><span class="font-body text-body-sm text-on-surface-variant text-right">${escapeHtml(r.statusText)}</span></div>`,
+      )
+      .join('');
+    const warningLines = (summary.notice ? [summary.notice] : summary.warnings)
+      .map((w) => `<p class="font-body text-body-sm text-warning">${escapeHtml(w)}</p>`)
+      .join('');
+    const errorText = s.error || summary.error;
+    const totals = summary.allPaid
+      ? ''
+      : `<div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Periode</span><span class="font-body text-body-sm text-on-surface text-right">${escapeHtml(summary.periodLabel)}</span></div>
+          <div class="flex justify-between gap-sm"><span class="font-body text-body-sm text-on-surface-variant">Total dicatat</span><span class="font-mono text-mono-md text-on-surface tabular-nums">${formatRupiah(summary.total)}</span></div>`;
+    const disabled = s.busy || !summary.canSubmit;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-advance">
+      <div class="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="advance-title">
+        <div class="flex justify-between items-center"><h2 id="advance-title" class="font-headline text-headline-md">Bayar lanjut</h2><button type="button" data-action="close-advance" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(s.tenantName)} • ${escapeHtml(s.code)}</p>
+        <form id="advance-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Bulan</span>
+            <select name="months" data-advance-field="months" data-advance-rerender="1" class="${inputCls}">${monthOpts.join('')}</select></label>
+          <div class="grid grid-cols-2 gap-md">
+            <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Mulai bulan</span>
+              <select name="startMonth" data-advance-field="startMonth" data-advance-rerender="1" class="${inputCls}">${startMonthOpts}</select></label>
+            <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Mulai tahun</span>
+              <select name="startYear" data-advance-field="startYear" data-advance-rerender="1" class="${inputCls} font-mono">${startYearOpts}</select></label>
+          </div>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tanggal bayar</span>
+            <input name="paidDate" type="date" value="${escapeHtml(f.paidDate)}" data-advance-field="paidDate" data-advance-rerender="1" class="${inputCls} font-mono" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Metode</span>
+            <select name="method" data-advance-field="method" data-advance-rerender="1" class="${inputCls}">${methodOpts}</select></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
+            <input name="paymentRef" value="${escapeHtml(f.paymentRef || '')}" placeholder="#TRX-88412" data-advance-field="paymentRef" class="${inputCls} font-mono" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Catatan (opsional)</span>
+            <input name="paymentNote" value="${escapeHtml(f.paymentNote || '')}" placeholder="Catatan pembayaran" data-advance-field="paymentNote" class="${inputCls}" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Foto bukti (opsional)</span>
+            ${preview}
+            <input type="file" accept="image/*" data-action="proof-file" class="font-body text-body-sm text-primary" /></label>
+          <section class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs" aria-live="polite">
+            ${totals}
+            ${rows}
+            ${warningLines}
+            ${errorText ? `<p class="font-body text-body-sm text-error" role="alert">${escapeHtml(errorText)}</p>` : ''}
+          </section>
+          <button type="button" data-action="confirm-advance"${disabled ? ' disabled' : ''} aria-busy="${s.busy ? 'true' : 'false'}" class="w-full min-h-[44px] py-md rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-container disabled:opacity-50 disabled:cursor-not-allowed">${s.busy ? 'Menyimpan…' : 'Catat bayar lanjut'}</button>
+          <button type="button" data-action="close-advance" class="w-full min-h-[44px] py-md rounded border border-outline-variant text-on-surface-variant font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-surface-container-low">Batal</button>
         </form>
       </div></div>`;
   }
