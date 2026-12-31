@@ -3,7 +3,7 @@ import { formatRupiah, escapeHtml } from './utils.js';
 import { isRoomVacant } from './room-model.js';
 
 const inputCls =
-  'w-full px-md py-md rounded bg-surface-container-low text-on-surface border border-outline-variant font-body text-body-md focus:border-primary focus:outline-none';
+  'w-full px-md py-md rounded bg-surface-container-low text-on-surface border border-outline-variant font-body text-body-md focus:border-primary';
 
 export async function renderSetup(appEl) {
   const rooms = await getAllRooms();
@@ -26,7 +26,7 @@ export async function renderSetup(appEl) {
   <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="px-page-margin pt-lg pb-md safe-top border-b border-outline-variant">
       <div class="flex items-center gap-sm mb-md">
-        <div class="w-9 h-9 rounded bg-primary text-on-primary flex items-center justify-center"><span class="material-symbols-outlined">home_work</span></div>
+        <div class="w-9 h-9 rounded bg-primary text-on-primary flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">home_work</span></div>
         <div>
           <h1 class="font-headline text-headline-md">Setup Dahlia Kost</h1>
           <p class="font-body text-body-sm text-on-surface-variant">10 kamar siap diisi — tanpa data demo</p>

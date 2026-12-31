@@ -23,6 +23,9 @@ import { shellHeader } from './shell.js';
 import { PAYMENT_METHODS } from './actions.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 
+// Icon-only sheet close buttons: 44px hit target; -mr-sm keeps the glyph where it was.
+const closeBtnCls = '-mr-sm inline-flex w-11 h-11 items-center justify-center rounded';
+
 function sortEntries(entries) {
   const priority = { overdue: 0, today: 1, soon: 2, ok: 3, paid: 4, vacant: 5 };
   return [...entries].sort((a, b) => {
@@ -149,7 +152,7 @@ export async function renderDashboard(appEl, state) {
   const filterBtn = (f, label) => {
     const active = state.filter === f;
     const cls = active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high';
-    return `<button type="button" data-action="set-filter" data-filter="${f}" class="inline-flex px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${cls}">${label}</button>`;
+    return `<button type="button" data-action="set-filter" data-filter="${f}" class="inline-flex min-h-[44px] items-center px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${cls}">${label}</button>`;
   };
   appEl.innerHTML = `
     <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
@@ -206,14 +209,14 @@ export async function renderHistory(appEl, state) {
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">${shellHeader({ tab: 'riwayat', subtitle: `10 Kamar • ${monthLabel(year, monthIndex)}` })}
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
       <section class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
-        <button type="button" data-action="history-prev" aria-label="Bulan sebelumnya" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+        <button type="button" data-action="history-prev" aria-label="Bulan sebelumnya" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
           <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
         </button>
         <div class="text-center">
           <p class="font-headline text-headline-md text-on-surface">${monthLabel(year, monthIndex)}</p>
           <p class="font-body text-body-sm text-on-surface-variant">${sorted.length} transaksi lunas • ${formatRupiah(total)}</p>
         </div>
-        <button type="button" data-action="history-next" aria-label="Bulan berikutnya" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+        <button type="button" data-action="history-next" aria-label="Bulan berikutnya" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
           <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
         </button>
       </section>
@@ -222,7 +225,7 @@ export async function renderHistory(appEl, state) {
           .map((p) => {
             const pr = parsePeriod(p);
             const active = p === period;
-            return `<button type="button" data-action="set-history-period" data-period="${p}" class="px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high'}">${monthLabel(pr.year, pr.monthIndex)}</button>`;
+            return `<button type="button" data-action="set-history-period" data-period="${p}" class="inline-flex min-h-[44px] items-center px-md py-sm rounded-full font-label text-label-sm whitespace-nowrap transition-colors duration-state-change ease-state-change ${active ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant border border-outline-variant hover:bg-surface-container-high'}">${monthLabel(pr.year, pr.monthIndex)}</button>`;
           })
           .join('')}
       </section>
@@ -236,7 +239,7 @@ export async function renderDetail(appEl, code) {
   if (isRoomVacant(room)) {
     appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
-      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
       <div><h1 class="font-headline text-headline-md">Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">Belum ada penghuni</p></div></div>
       <button type="button" data-action="open-edit" data-code="${code}" class="px-md py-sm rounded border border-outline-variant bg-surface-container-high font-label text-label-sm">Atur</button></header>
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
@@ -263,7 +266,7 @@ export async function renderDetail(appEl, code) {
   const occ = [room.occupation, room.area].filter(Boolean).join(' • ');
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex justify-between safe-top">
-      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <div class="flex items-center gap-md"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
       <div><h1 class="font-headline text-headline-md">Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(room.amenities)}</p></div></div>
       <button type="button" data-action="open-edit" data-code="${code}" class="px-md py-sm rounded border border-outline-variant bg-surface-container-high font-label text-label-sm">Edit</button></header>
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
@@ -287,14 +290,14 @@ export async function renderDetail(appEl, code) {
   return true;
 }
 
-const inputCls = 'w-full px-md py-md rounded bg-surface-container-low text-on-surface border border-outline-variant font-body text-body-md focus:border-primary focus:outline-none';
+const inputCls = 'w-full px-md py-md rounded bg-surface-container-low text-on-surface border border-outline-variant font-body text-body-md focus:border-primary';
 
 export async function renderEdit(appEl, code) {
   const room = await getRoom(code);
   if (!room) { appEl.innerHTML = ''; return false; }
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top">
-      <button type="button" data-action="open-detail" data-code="${code}" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button>
+      <button type="button" data-action="open-detail" data-code="${code}" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
       <div><h1 class="font-headline text-headline-md">Edit Kamar ${code}</h1><p class="font-body text-body-sm text-on-surface-variant">Data penghuni, tarif & jatuh tempo</p></div></header>
     <main class="flex-1 px-page-margin pt-lg pb-2xl flex flex-col gap-xl">
       <form id="edit-form" data-code="${code}" class="flex flex-col gap-xl">
@@ -343,7 +346,7 @@ export async function renderEdit(appEl, code) {
 export async function renderKelola(appEl) {
   const rooms = await getAllRooms();
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
-    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" class="w-10 h-10 rounded bg-surface-container-high border border-outline-variant"><span class="material-symbols-outlined">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-sm">
         <p class="font-body text-body-sm text-on-surface-variant">Backup JSON ke Files/iCloud. Saat tandai lunas, foto bukti tersimpan di HP (IndexedDB).</p>
@@ -368,7 +371,7 @@ export function renderOverlay(overlayEl, state) {
       : `<p class="font-body text-body-sm text-on-surface-variant">Opsional — ambil screenshot transfer dari galeri.</p>`;
     html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-mark-paid">
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
-        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Tandai lunas</h2><button type="button" data-action="close-mark-paid" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Tandai lunas</h2><button type="button" data-action="close-mark-paid" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
         <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
         <form id="mark-paid-form" class="flex flex-col gap-md" onsubmit="return false">
@@ -393,7 +396,7 @@ export function renderOverlay(overlayEl, state) {
       : `<p class="font-body text-body-sm text-on-surface-variant">Tambah atau ganti foto bukti dari galeri.</p>`;
     html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-attach-proof">
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
-        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Simpan bukti</h2><button type="button" data-action="close-attach-proof" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Simpan bukti</h2><button type="button" data-action="close-attach-proof" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
         <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
         <form id="attach-proof-form" class="flex flex-col gap-md" onsubmit="return false">
@@ -412,7 +415,7 @@ export function renderOverlay(overlayEl, state) {
     const c = state.importConfirm;
     html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-import-confirm">
       <div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()">
-        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Impor backup?</h2><button type="button" data-action="close-import-confirm" aria-label="Tutup"><span class="material-symbols-outlined">close</span></button></div>
+        <div class="flex justify-between items-center"><h2 class="font-headline text-headline-md">Impor backup?</h2><button type="button" data-action="close-import-confirm" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
         <p class="font-body text-body-sm text-on-surface-variant">Semua kamar dan tagihan di HP ini akan diganti dengan isi file backup.</p>
         <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs font-body text-body-md">
           <div class="flex justify-between gap-sm"><span class="text-on-surface-variant">Kamar</span><span class="font-mono tabular-nums">${c.roomCount}</span></div>
@@ -427,13 +430,13 @@ export function renderOverlay(overlayEl, state) {
   }
   if (state.wa) {
     const { message, phone } = state.wa;
-    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-wa"><div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()"><div class="flex justify-between"><h2 class="font-headline text-headline-md">Kirim Pengingat WA</h2><button type="button" data-action="close-wa"><span class="material-symbols-outlined">close</span></button></div><p class="p-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md">${escapeHtml(message)}</p><a href="https://wa.me/${phone}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener" class="w-full py-md rounded bg-primary text-on-primary text-center font-label text-label-lg">Buka WhatsApp & Kirim</a></div></div>`;
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-wa"><div class="w-full max-w-md rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()"><div class="flex justify-between"><h2 class="font-headline text-headline-md">Kirim Pengingat WA</h2><button type="button" data-action="close-wa" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><p class="p-md rounded bg-surface-container-low border border-outline-variant font-body text-body-md">${escapeHtml(message)}</p><a href="https://wa.me/${phone}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener" class="w-full py-md rounded bg-primary text-on-primary text-center font-label text-label-lg">Buka WhatsApp & Kirim</a></div></div>`;
   }
   if (state.proof) {
     const p = state.proof;
     const img = p.proofImage || p.proofThumb;
     html += `<div class="fixed inset-0 z-30 flex items-end bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-proof"><div class="w-full max-w-md rounded-xl bg-surface-container-high p-lg border border-outline-variant flex flex-col gap-md" onclick="event.stopPropagation()">
-      <div class="flex justify-between"><h2 class="font-headline text-headline-md">Bukti transfer</h2><button type="button" data-action="close-proof"><span class="material-symbols-outlined">close</span></button></div>
+      <div class="flex justify-between"><h2 class="font-headline text-headline-md">Bukti transfer</h2><button type="button" data-action="close-proof" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
       <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-sm">
         <div class="flex justify-between"><span class="font-mono text-mono-md text-primary">${escapeHtml(p.roomCode)}</span><span class="px-sm py-xs rounded-full bg-surface-container-high text-primary font-label text-label-sm">Terverifikasi</span></div>
         <p class="font-title text-title-md">${escapeHtml(p.tenantName)}</p>
