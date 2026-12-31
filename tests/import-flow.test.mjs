@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import {
   clearAllData,
   exportSnapshot,
+  getAllRooms,
+  getBill,
+  getBillsForPeriod,
+  getMeta,
   getRoom,
   importSnapshot,
   putRoom,
@@ -17,6 +21,7 @@ import {
   ensureSeeded,
 } from '../js/seed.js';
 import { normalizeRoomOnSave } from '../js/room-model.js';
+import { billId, periodKey } from '../js/utils.js';
 import { MAX_BACKUP_BYTES, parseBackupText } from '../js/backup.js';
 import {
   FILE_TOO_LARGE,
@@ -143,4 +148,141 @@ test('toasts quote counts and file size, and warn when an export is too big to r
   const big = exportToastMessage(MAX_BACKUP_BYTES + 1);
   assert.match(big, /batas impor/);
   assert.match(big, /tidak bisa diimpor/);
+});
+
+test('a poisoned backup is rejected by planImport and leaves existing data untouched', async () => {
+  await ensureSeeded();
+  const room = await getRoom('K01');
+  const fd = new FormData();
+  fd.set('tenantName', 'Bu Sri');
+  fd.set('rent', '1250000');
+  fd.set('dueDay', '5');
+  await putRoom(normalizeRoomOnSave(room, fd));
+  await completeSetupWizard();
+  await ensureBillsForCurrentPeriod();
+  const before = await exportSnapshot();
+  assert.equal(before.bills.length, 1);
+
+  const poisons = [
+    (bill) => {
+      bill.amount = -5000;
+    },
+    (bill) => {
+      bill.status = 'lunas';
+    },
+    (bill) => {
+      bill.period = '2026-13';
+    },
+  ];
+  for (const poison of poisons) {
+    const bad = structuredClone(before);
+    poison(bad.bills[0]);
+    const plan = planImport({ text: JSON.stringify(bad), size: 2048 });
+    assert.equal(plan.ok, false);
+    assert.equal(plan.code, 'BILL_INVALID');
+    assert.equal('data' in plan, false);
+    assert.match(plan.message, /Data tagihan ke-1 tidak valid/);
+  }
+
+  const after = await exportSnapshot();
+  assert.deepEqual(after.rooms, before.rooms);
+  assert.deepEqual(after.bills, before.bills);
+});
+
+test('importing into an empty device sets setup/seed meta and keeps exactly the imported rooms', async () => {
+  const backup = {
+    version: 1,
+    exportedAt: '2026-12-30T12:00:00.000Z',
+    seeded: false,
+    rooms: [
+      { code: 'K01', vacant: false, tenantName: 'Bu Sri', phone: '0812', rent: 1250000, dueDay: 5 },
+      { code: 'K02', vacant: false, tenantName: 'Pak Andi', phone: '', rent: 1100000, dueDay: 10 },
+      { code: 'K03', vacant: true, tenantName: '', phone: '', rent: 1000000, dueDay: 15 },
+    ],
+    bills: [
+      {
+        id: 'K01_2025-01',
+        roomCode: 'K01',
+        period: '2025-01',
+        tenantName: 'Bu Sri',
+        amount: 1250000,
+        dueDate: '2025-01-05T00:00:00.000Z',
+        status: 'paid',
+        paidAt: '2025-01-05T03:00:00.000Z',
+        paymentMethod: 'Tunai',
+        paymentRef: null,
+        paymentNote: 'Tunai',
+        proofThumb: null,
+        proofImage: null,
+      },
+    ],
+  };
+  const text = JSON.stringify(backup);
+  const plan = planImport({ text, size: text.length });
+  assert.equal(plan.ok, true);
+
+  await clearAllData();
+  assert.equal((await getAllRooms()).length, 0);
+  await importSnapshot(plan.data);
+
+  assert.equal((await getMeta('setupComplete')).value, true);
+  assert.equal((await getMeta('demoData')).value, false);
+  assert.equal((await getMeta('seeded')).value, true);
+
+  const rooms = await getAllRooms();
+  assert.deepEqual(rooms.map((r) => r.code), ['K01', 'K02', 'K03']);
+  assert.deepEqual(rooms.map((r) => r.tenantName), ['Bu Sri', 'Pak Andi', '']);
+
+  // Next launch: ensureSeeded() must not lay 10 default rooms over the 3 imported ones.
+  await ensureSeeded();
+  const afterSeeded = await getAllRooms();
+  assert.deepEqual(afterSeeded.map((r) => r.code), ['K01', 'K02', 'K03']);
+  assert.deepEqual(afterSeeded.map((r) => r.tenantName), ['Bu Sri', 'Pak Andi', '']);
+  assert.equal((await getMeta('setupComplete')).value, true);
+  assert.equal((await getMeta('seeded')).value, true);
+
+  // Current-period bills are still created for occupied imported rooms only.
+  await ensureBillsForCurrentPeriod();
+  const period = periodKey(new Date().getFullYear(), new Date().getMonth());
+  const current = await getBillsForPeriod(period);
+  assert.deepEqual(current.map((b) => b.roomCode).sort(), ['K01', 'K02']);
+  assert.equal(await getBill(billId('K03', period)), undefined);
+  assert.equal((await getBill('K01_2025-01')).status, 'paid');
+});
+
+test('a compact v1 backup without proofImage validates and imports with the thumb kept', async () => {
+  const backup = {
+    version: 1,
+    exportedAt: '2026-12-30T12:00:00.000Z',
+    seeded: true,
+    rooms: [{ code: 'K01', vacant: false, tenantName: 'Bu Sri', rent: 1250000, dueDay: 5 }],
+    bills: [
+      {
+        id: 'K01_2025-12',
+        roomCode: 'K01',
+        period: '2025-12',
+        tenantName: 'Bu Sri',
+        amount: 1250000,
+        dueDate: '2025-12-05T00:00:00.000Z',
+        status: 'paid',
+        paidAt: '2025-12-05T03:00:00.000Z',
+        paymentMethod: 'Transfer BCA',
+        paymentRef: 'TRX-7',
+        paymentNote: 'Transfer BCA • TRX-7',
+        proofThumb: 'data:image/jpeg;base64,THUMB',
+      },
+    ],
+  };
+  const text = JSON.stringify(backup);
+  const plan = planImport({ text, size: text.length });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.summary.billCount, 1);
+
+  await clearAllData();
+  await importSnapshot(plan.data);
+
+  const bill = await getBill('K01_2025-12');
+  assert.equal(bill.status, 'paid');
+  assert.equal(bill.proofThumb, 'data:image/jpeg;base64,THUMB');
+  assert.equal('proofImage' in bill, false);
 });
