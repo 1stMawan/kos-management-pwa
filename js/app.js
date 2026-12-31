@@ -5,6 +5,7 @@ import {
 } from './seed.js';
 import {
   getMeta,
+  setMeta,
   getRoom,
   getBill,
   getBillsForRoom,
@@ -41,17 +42,30 @@ import {
   vacateConfirmMessage,
 } from './billing-view.js';
 import { prepareProofImages } from './media.js';
+import { applyAdvanceChange, createAdvanceSheet, submitAdvance } from './advance-ui.js';
 import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
 import { syncBillAfterRoomSave } from './bill-sync.js';
+import { saveRoomEdit } from './room-save.js';
+import { guardWrite } from './write-guard.js';
+import {
+  createUpdateFlow,
+  UPDATE_AVAILABLE_TEXT,
+  UPDATE_RELOAD_LABEL,
+} from './update-flow.js';
 import { MAX_BACKUP_BYTES } from './backup.js';
 import {
   checkBackupSize,
   planImport,
   importSuccessMessage,
-  exportToastMessage,
   exportedAtLabel,
   formatBytes,
 } from './import-flow.js';
+import {
+  backupFileName,
+  compactSnapshot,
+  finishExport,
+} from './export-flow.js';
+import { readStorageInfo, requestPersistentStorage } from './storage-info.js';
 import {
   renderDashboard,
   renderHistory,
@@ -71,6 +85,7 @@ const state = {
   historyPeriod: null,
   wa: null,
   markPaid: null,
+  advance: null,
   attachProof: null,
   backfill: null,
   proof: null,
@@ -109,6 +124,41 @@ function showToast(message, duration = 2400) {
   }, duration);
 }
 
+let updateFlow = null;
+
+/**
+ * Non-blocking "new version" banner with an explicit reload button.
+ * Built outside #app and #overlay with element.style rules so it never re-renders an
+ * open sheet or edit form (their state stays exactly as the user left it) and needs
+ * no CSS build step. The reload only ever starts from the button below.
+ */
+function showUpdateBanner() {
+  let banner = document.getElementById('update-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'update-banner';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText =
+      'position:fixed;left:0;right:0;top:0;z-index:45;display:flex;align-items:center;' +
+      'justify-content:space-between;gap:12px;padding:10px 16px;' +
+      'padding-top:calc(10px + env(safe-area-inset-top));background:#232C27;' +
+      'border-bottom:1px solid #5AF0B3;color:#DBE5DD;font-size:14px;';
+    const text = document.createElement('span');
+    text.textContent = UPDATE_AVAILABLE_TEXT;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = UPDATE_RELOAD_LABEL;
+    button.style.cssText =
+      'flex-shrink:0;min-height:44px;padding:8px 16px;border-radius:8px;' +
+      'background:#5AF0B3;color:#003825;font-weight:600;font-size:14px;';
+    button.addEventListener('click', () => {
+      if (updateFlow?.confirmReload()) showToast(UPDATE_RELOAD_LABEL + '…');
+    });
+    banner.append(text, button);
+    document.body.appendChild(banner);
+  }
+}
+
 async function render() {
   const setup = await getMeta('setupComplete');
   const route = parseRoute();
@@ -131,7 +181,9 @@ async function render() {
   } else if (route.name === 'edit') {
     const ok = await renderEdit(appEl, route.code);
     if (!ok) navigate('#/');
-  } else if (route.name === 'kelola') await renderKelola(appEl, await readShellStatus());
+  } else if (route.name === 'kelola') {
+    await renderKelola(appEl, await readShellStatus(), await readStorageInfo());
+  }
 
   renderOverlay(overlayEl, state);
 }
@@ -298,25 +350,36 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#attach-proof-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    const msg = await saveAttachedProof(
-      {
-        billId: state.attachProof.billId,
-        method,
-        paymentRef,
-        proofThumb: state.attachProof.proofThumb,
-        proofImage: state.attachProof.proofImage,
-      },
-      state,
+    const result = await guardWrite(() =>
+      saveAttachedProof(
+        {
+          billId: state.attachProof.billId,
+          method,
+          paymentRef,
+          proofThumb: state.attachProof.proofThumb,
+          proofImage: state.attachProof.proofImage,
+        },
+        state,
+      ),
     );
+    if (!result.ok) {
+      // Keep the sheet open with the typed reference and attached photo.
+      showToast(result.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (result.value) showToast(result.value);
     return;
   }
   if (action === 'undo-paid' && code) {
     if (!window.confirm('Batalkan status lunas kamar ini? Bukti yang tersimpan ikut dihapus.')) return;
-    const msg = await undoMarkPaid(code, state);
+    const result = await guardWrite(() => undoMarkPaid(code, state));
+    if (!result.ok) {
+      showToast(result.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (result.value) showToast(result.value);
     return;
   }
   if (action === 'close-mark-paid') {
@@ -340,16 +403,77 @@ async function handleClick(event) {
     sheet.running = true;
     if (sheet.mode === 'bill' && sheet.billId) {
       // Late payment: settles that specific stored bill, never the current one.
-      const result = await completeMarkPaidBill(sheet.billId, payload, state);
-      if (!result.ok) state.markPaid = null;
+      const wrapped = await guardWrite(() => completeMarkPaidBill(sheet.billId, payload, state));
+      if (!wrapped.ok) {
+        // Keep the sheet open with the typed reference and attached photo.
+        sheet.running = false;
+        showToast(wrapped.message, 4000);
+        return;
+      }
+      const billResult = wrapped.value;
+      if (!billResult.ok) {
+        state.markPaid = null;
+        await render();
+        showToast(billResult.error || 'Gagal menandai lunas', 3500);
+        return;
+      }
       await render();
-      if (result.ok) showToast(result.message);
-      else showToast(result.error || 'Gagal menandai lunas', 3500);
+      showToast(billResult.message);
       return;
     }
-    const msg = await completeMarkPaid(sheet.code, payload, state);
+    const wrapped = await guardWrite(() => completeMarkPaid(sheet.code, payload, state));
+    if (!wrapped.ok) {
+      // Keep the sheet open with the typed reference and attached photo.
+      sheet.running = false;
+      showToast(wrapped.message, 4000);
+      return;
+    }
     await render();
-    if (msg) showToast(msg);
+    if (wrapped.value) showToast(wrapped.value);
+    return;
+  }
+  if (action === 'open-advance' && code) {
+    const room = await getRoom(code);
+    if (!room || isRoomVacant(room)) {
+      showToast('Kamar kosong — isi penghuni dulu');
+      return;
+    }
+    const bills = await getBillsForRoom(code);
+    state.advance = createAdvanceSheet({ room, bills });
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'close-advance') {
+    if (state.advance?.busy) return; // never close the sheet while the save is running
+    state.advance = null;
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'confirm-advance') {
+    const sheet = state.advance;
+    if (!sheet || sheet.busy) return; // no double submit
+    sheet.busy = true;
+    sheet.error = null;
+    renderOverlay(overlayEl, state);
+    let outcome;
+    try {
+      outcome = await submitAdvance(sheet);
+    } catch (err) {
+      outcome = { ok: false, error: err?.message || 'Gagal menyimpan pembayaran lanjut' };
+    }
+    if (outcome.ok) {
+      state.advance = null;
+      showToast(outcome.message);
+      // Re-render the current view (room detail) from IndexedDB: the covered months are
+      // now paid for the dashboard, history and reminders alike.
+      await render();
+    } else {
+      // Keep the sheet open with every value intact and show the Indonesian error.
+      sheet.busy = false;
+      sheet.error = outcome.error || 'Gagal menyimpan pembayaran lanjut';
+      renderOverlay(overlayEl, state);
+      showToast(sheet.error, 4000);
+    }
     return;
   }
   if (action === 'wa-reminder' && code) {
@@ -416,18 +540,30 @@ async function handleClick(event) {
     return;
   }
   if (action === 'export-data') {
+    const mode = el.dataset.mode === 'full' ? 'full' : 'compact';
     try {
-      const data = await exportSnapshot();
+      const snapshot = await exportSnapshot();
+      // Compact (default) drops the full-size proof photo, keeps every proofThumb.
+      const data = mode === 'full' ? snapshot : compactSnapshot(snapshot);
       const json = JSON.stringify(data, null, 2);
       const size = new Blob([json], { type: 'application/json' }).size;
-      const name = `dahlia-kost-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const name = backupFileName(mode, new Date());
       const file = new File([json], name, { type: 'application/json' });
+      const duration = size > MAX_BACKUP_BYTES ? 6000 : 3500;
 
       // iOS/standalone PWA: prefer the share sheet so the backup lands in Files/iCloud.
       if (navigator.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
-          showToast(exportToastMessage(size, { shared: true }));
+          // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+          await finishExport({
+            size,
+            mode,
+            shared: true,
+            remember: rememberExport,
+            rerender: render,
+            notify: (msg) => showToast(msg, duration),
+          });
           return;
         } catch (err) {
           if (err?.name === 'AbortError') return; // user cancelled — not an error
@@ -444,7 +580,14 @@ async function handleClick(event) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      showToast(exportToastMessage(size), size > MAX_BACKUP_BYTES ? 6000 : undefined);
+      // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
+      await finishExport({
+        size,
+        mode,
+        remember: rememberExport,
+        rerender: render,
+        notify: (msg) => showToast(msg, duration),
+      });
     } catch (err) {
       console.error('export failed', err);
       showToast(`Gagal mengekspor: ${err?.message || 'unknown'}`);
@@ -458,30 +601,34 @@ async function handleSubmit(event) {
   event.preventDefault();
   const code = form.dataset.code;
   const fd = new FormData(form);
-  const room = await getRoom(code);
-  if (!room) return;
-  let updated;
-  try {
-    updated = normalizeRoomOnSave(room, fd);
-  } catch (err) {
-    // Invalid tariff / due date: tell the user and do not save the room.
-    showToast(err.message || 'Data kamar tidak valid', 3500);
-    return;
-  }
   // Saving a room as vacant deletes its current unpaid bill: confirm first so the bill
   // is never lost by an accidental toggle. Paid bills and past periods stay.
-  if (isRoomVacant(updated)) {
+  if (fd.get('vacant')) {
     const now = new Date();
     const currentBill = await getBill(billId(code, periodKey(now.getFullYear(), now.getMonth())));
     const prompt = vacateConfirmMessage(currentBill);
     if (prompt && !window.confirm(prompt)) return;
   }
-  await putRoom(updated);
-  await syncBillAfterRoomSave(code, updated);
+  const result = await saveRoomEdit(code, fd);
+  if (!result.ok) {
+    // Stay on the edit form with the typed values; nothing is replaced.
+    if (result.message) showToast(result.message, result.invalid ? 3500 : 4000);
+    return;
+  }
+  const updated = result.room;
   showToast(isRoomVacant(updated) ? `${code} disimpan (kosong)` : `Data ${code} disimpan`);
   const setup = await getMeta('setupComplete');
   if (setup?.value !== true) navigate('#/setup');
   else navigate(`#/kamar/${code}`);
+}
+
+/** Remember a successful export for the backup nudge (best effort, never throws). */
+async function rememberExport() {
+  try {
+    await setMeta('lastExportAt', new Date().toISOString());
+  } catch (err) {
+    console.error('lastExportAt meta write failed', err);
+  }
 }
 
 function bindEvents() {
@@ -508,9 +655,16 @@ function bindEvents() {
       renderOverlay(overlayEl, state);
       return;
     }
+    const advanceField = e.target.closest('[data-advance-field]');
+    if (advanceField && state.advance) {
+      applyAdvanceChange(state.advance, advanceField.dataset.advanceField, advanceField.value);
+      // Selects/date inputs redraw the live summary; text fields are synced on `input`.
+      if (advanceField.dataset.advanceRerender === '1') renderOverlay(overlayEl, state);
+      return;
+    }
     const proofInput = e.target.closest('[data-action="proof-file"]');
     if (proofInput?.files?.[0]) {
-      const target = state.attachProof || state.markPaid;
+      const target = state.attachProof || state.markPaid || state.advance?.form;
       if (!target) return;
       try {
         const images = await prepareProofImages(proofInput.files[0]);
@@ -567,6 +721,14 @@ function bindEvents() {
     };
     renderOverlay(overlayEl, state);
   });
+  // Advance sheet text fields (ref/note): keep them in state on every keystroke without
+  // re-rendering the sheet, so the focused input (and the iOS keyboard) stay put.
+  document.addEventListener('input', (e) => {
+    const advanceField = e.target.closest('[data-advance-field]');
+    if (!advanceField || !state.advance) return;
+    if (advanceField.dataset.advanceRerender === '1') return;
+    applyAdvanceChange(state.advance, advanceField.dataset.advanceField, advanceField.value);
+  });
   window.addEventListener('hashchange', () => render());
 }
 
@@ -594,6 +756,9 @@ function applySafeAreaFallback() {
 
 async function boot() {
   applySafeAreaFallback();
+  // Best effort: ask the browser to keep IndexedDB even when the phone is full.
+  // Unsupported browsers resolve false without throwing.
+  void requestPersistentStorage();
   await ensureSeeded();
   bindEvents();
   const setup = await getMeta('setupComplete');
@@ -602,12 +767,15 @@ async function boot() {
   await render();
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
-    // A new service worker version activated: reload once so the fresh code shows.
+    updateFlow = createUpdateFlow({
+      hadController,
+      reload: () => location.reload(),
+    });
+    // A new service worker never reloads the page on its own: an open sheet or a
+    // half-typed form would lose the user's input. Offer the banner instead; the
+    // reload only runs when the user taps "Muat ulang".
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !window.__koskuReloading) {
-        window.__koskuReloading = true;
-        location.reload();
-      }
+      if (updateFlow.offerOnControllerChange()) showUpdateBanner();
     });
     try {
       await navigator.serviceWorker.register('./sw.js');

@@ -10,7 +10,7 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 # Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
-FLOW_FLOOR=99
+FLOW_FLOOR=134
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
@@ -31,6 +31,7 @@ for f in index.html manifest.webmanifest sw.js css/app.css \
          js/app.js js/db.js js/render.js js/render-setup.js js/room-model.js \
          js/actions.js js/utils.js js/seed.js js/backup.js js/import-flow.js js/sw-status.js \
          js/advance.js \
+         js/advance-ui.js \
          js/backfill.js js/billing-view.js \
          icons/icon-192.png icons/icon-512.png; do
   check "file present: $f" test -f "$f"
@@ -51,7 +52,10 @@ http_has "room-model.js exports vacancy"   /js/room-model.js "isRoomVacant"
 http_has "render.js renders vacant cards"  /js/render.js "vacantCard"
 http_has "backup.js exports validator"     /js/backup.js "validateSnapshot"
 http_has "advance.js exports planner"      /js/advance.js "planAdvancePayment"
+http_has "advance-ui.js exports summary"  /js/advance-ui.js "advanceSummary"
 http_has "actions.js handles advance"      /js/actions.js "advance-payment"
+http_has "render.js renders advance entry"  /js/render.js "open-advance"
+http_has "app.js dispatches advance sheet"  /js/app.js "confirm-advance"
 http_has "backfill.js exports planner"     /js/backfill.js "planBackfill"
 http_has "billing-view.js exports preview" /js/billing-view.js "backfillPreview"
 http_has "actions.js handles backfill"     /js/actions.js "backfill-bills"

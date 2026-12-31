@@ -1,5 +1,5 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v27 shipped on master; this branch adds js/billing-view.js -> v28.
+// v28: advance payment UI + billing rules UI on top of v27 master.
 const CACHE = 'kosku-cache-v28';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
@@ -14,21 +14,28 @@ const PRECACHE = [
   './css/app.css',
   './js/app.js',
   './js/advance.js',
+  './js/advance-ui.js',
   './js/backup.js',
   './js/backfill.js',
   './js/bill-sync.js',
   './js/billing-view.js',
   './js/import-flow.js',
+  './js/export-flow.js',
   './js/db.js',
   './js/utils.js',
   './js/seed.js',
+  './js/storage-info.js',
   './js/actions.js',
   './js/media.js',
+  './js/reminders.js',
   './js/room-model.js',
   './js/render.js',
   './js/render-setup.js',
+  './js/room-save.js',
   './js/shell.js',
   './js/sw-status.js',
+  './js/update-flow.js',
+  './js/write-guard.js',
   './fonts/fira-code-500.woff2',
   './fonts/noto-sans-400-600.woff2',
   './fonts/sora-600-700.woff2',
