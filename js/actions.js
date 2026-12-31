@@ -10,6 +10,7 @@ import {
   paymentLabel,
 } from './utils.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
+import { applyAdvancePayment } from './advance.js';
 
 export const PAYMENT_METHODS = [
   'Transfer BCA',
@@ -132,6 +133,19 @@ export async function undoMarkPaid(code, state) {
   await putBill(bill);
   return `${code} dikembalikan ke belum bayar`;
 }
+
+/**
+ * Handler for the `advance-payment` action (bayar lanjut): pays N consecutive months for
+ * one non-vacant room and returns `{ok, created, updated, skipped, total, periods, error}`.
+ */
+export async function advancePayment(payload) {
+  return applyAdvancePayment(payload);
+}
+
+/** Action-name -> handler map for string dispatch, e.g. `ACTION_HANDLERS['advance-payment']`. */
+export const ACTION_HANDLERS = {
+  'advance-payment': advancePayment,
+};
 
 export async function buildWaReminder(code) {
   const room = await getRoom(code);
