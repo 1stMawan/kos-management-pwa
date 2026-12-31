@@ -1,6 +1,9 @@
-/** KosKu Emerald — must load immediately after Tailwind CDN (see index.html). */
-tailwind.config = {
+import forms from '@tailwindcss/forms';
+
+/** Dahlia Kost — Tailwind build config. Dev-only: `npm run css` writes the shipped css/app.css. */
+export default {
   darkMode: 'class',
+  content: ['./index.html', './js/**/*.js'],
   theme: {
     extend: {
       colors: {
@@ -90,4 +93,7 @@ tailwind.config = {
       },
     },
   },
+  // The Play CDN config loaded `?plugins=forms,container-queries`; `@container` variants are
+  // not used anywhere in the markup, so only the forms plugin is needed.
+  plugins: [forms],
 };

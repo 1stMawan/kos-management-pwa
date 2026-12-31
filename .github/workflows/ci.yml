@@ -25,5 +25,10 @@ jobs:
       - name: Install dev dependencies
         run: npm ci
 
+      - name: Check prebuilt css/app.css is current
+        run: |
+          npm run css
+          git diff --exit-code -- css/app.css
+
       - name: Run gate
         run: ./test.sh

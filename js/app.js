@@ -48,6 +48,7 @@ import {
   renderOverlay,
 } from './render.js';
 import { renderSetup } from './render-setup.js';
+import { readShellStatus, shellStatusLabel } from './sw-status.js';
 
 const appEl = document.getElementById('app');
 const overlayEl = document.getElementById('overlay');
@@ -94,12 +95,6 @@ function showToast(message, duration = 2400) {
   }, duration);
 }
 
-function refreshTailwindStyles() {
-  if (typeof tailwind !== 'undefined' && typeof tailwind.refresh === 'function') {
-    tailwind.refresh();
-  }
-}
-
 async function render() {
   const setup = await getMeta('setupComplete');
   const route = parseRoute();
@@ -108,7 +103,6 @@ async function render() {
     if (location.hash !== '#/setup') navigate('#/setup');
     await renderSetup(appEl);
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
 
@@ -123,10 +117,9 @@ async function render() {
   } else if (route.name === 'edit') {
     const ok = await renderEdit(appEl, route.code);
     if (!ok) navigate('#/');
-  } else if (route.name === 'kelola') await renderKelola(appEl);
+  } else if (route.name === 'kelola') await renderKelola(appEl, await readShellStatus());
 
   renderOverlay(overlayEl, state);
-  refreshTailwindStyles();
 }
 
 async function handleClick(event) {
@@ -142,14 +135,12 @@ async function handleClick(event) {
     state.filter = el.dataset.filter;
     await renderDashboard(appEl, state);
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'set-history-period') {
     state.historyPeriod = el.dataset.period;
     await renderHistory(appEl, state);
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'history-prev' || action === 'history-next') {
@@ -159,7 +150,6 @@ async function handleClick(event) {
     state.historyPeriod = periodKey(d.getFullYear(), d.getMonth());
     await renderHistory(appEl, state);
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'complete-setup') {
@@ -196,7 +186,6 @@ async function handleClick(event) {
     }
     state.markPaid = sheet;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'attach-proof') {
@@ -204,14 +193,12 @@ async function handleClick(event) {
     if (!sheet) return;
     state.attachProof = sheet;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'close-attach-proof') {
 
     state.attachProof = null;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'confirm-attach-proof') {
@@ -244,7 +231,6 @@ async function handleClick(event) {
 
     state.markPaid = null;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'confirm-mark-paid') {
@@ -274,21 +260,18 @@ async function handleClick(event) {
     }
     state.wa = wa;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'close-wa') {
 
     state.wa = null;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'close-proof') {
 
     state.proof = null;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'view-proof') {
@@ -305,14 +288,12 @@ async function handleClick(event) {
         paymentLine: paymentLabel(bill),
       };
       renderOverlay(overlayEl, state);
-      refreshTailwindStyles();
     }
     return;
   }
   if (action === 'close-import-confirm') {
     state.importConfirm = null;
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
     return;
   }
   if (action === 'confirm-import') {
@@ -321,7 +302,6 @@ async function handleClick(event) {
     state.importConfirm = null;
     if (!pending?.data) {
       renderOverlay(overlayEl, state);
-      refreshTailwindStyles();
       return;
     }
     try {
@@ -412,7 +392,6 @@ function bindEvents() {
         target.proofThumb = images.thumb;
         target.proofImage = images.full;
         renderOverlay(overlayEl, state);
-        refreshTailwindStyles();
       } catch (err) {
         showToast(err.message || 'Gagal memproses foto');
       }
@@ -461,7 +440,6 @@ function bindEvents() {
       data: plan.data,
     };
     renderOverlay(overlayEl, state);
-    refreshTailwindStyles();
   });
   window.addEventListener('hashchange', () => render());
 }
@@ -507,8 +485,21 @@ async function boot() {
     });
     try {
       await navigator.serviceWorker.register('./sw.js');
-    } catch {
-      /* ignore */
+    } catch (err) {
+      console.warn('[sw] registration failed', err);
+    }
+    // The shell precache is deterministic: a failed run leaves the previous cache in place
+    // and writes why into the status cache. Surface it instead of failing silently.
+    await Promise.race([
+      navigator.serviceWorker.ready.catch(() => null),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+    const shell = await readShellStatus();
+    if (shell && !shell.ok) {
+      console.warn('[sw] offline shell precache failed', shell);
+      showToast(`Pembaruan offline gagal — ${shell.failed.length} berkas`, 5000);
+    } else if (shell) {
+      console.info(`[sw] ${shellStatusLabel(shell)}`);
     }
   }
 }
