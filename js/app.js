@@ -8,6 +8,8 @@ import {
   setMeta,
   getRoom,
   getBill,
+  getBillsForRoom,
+  putRoom,
   exportSnapshot,
   importSnapshot,
   clearAllData,
@@ -28,7 +30,9 @@ import {
   saveAttachedProof,
 } from './actions.js';
 import { prepareProofImages } from './media.js';
-import { isRoomVacant, roomDisplayName } from './room-model.js';
+import { applyAdvanceChange, createAdvanceSheet, submitAdvance } from './advance-ui.js';
+import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
+import { syncBillAfterRoomSave } from './bill-sync.js';
 import { saveRoomEdit } from './room-save.js';
 import { guardWrite } from './write-guard.js';
 import {
@@ -69,6 +73,7 @@ const state = {
   historyPeriod: null,
   wa: null,
   markPaid: null,
+  advance: null,
   attachProof: null,
   proof: null,
   importConfirm: null,
@@ -318,6 +323,50 @@ async function handleClick(event) {
     if (result.value) showToast(result.value);
     return;
   }
+  if (action === 'open-advance' && code) {
+    const room = await getRoom(code);
+    if (!room || isRoomVacant(room)) {
+      showToast('Kamar kosong — isi penghuni dulu');
+      return;
+    }
+    const bills = await getBillsForRoom(code);
+    state.advance = createAdvanceSheet({ room, bills });
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'close-advance') {
+    if (state.advance?.busy) return; // never close the sheet while the save is running
+    state.advance = null;
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'confirm-advance') {
+    const sheet = state.advance;
+    if (!sheet || sheet.busy) return; // no double submit
+    sheet.busy = true;
+    sheet.error = null;
+    renderOverlay(overlayEl, state);
+    let outcome;
+    try {
+      outcome = await submitAdvance(sheet);
+    } catch (err) {
+      outcome = { ok: false, error: err?.message || 'Gagal menyimpan pembayaran lanjut' };
+    }
+    if (outcome.ok) {
+      state.advance = null;
+      showToast(outcome.message);
+      // Re-render the current view (room detail) from IndexedDB: the covered months are
+      // now paid for the dashboard, history and reminders alike.
+      await render();
+    } else {
+      // Keep the sheet open with every value intact and show the Indonesian error.
+      sheet.busy = false;
+      sheet.error = outcome.error || 'Gagal menyimpan pembayaran lanjut';
+      renderOverlay(overlayEl, state);
+      showToast(sheet.error, 4000);
+    }
+    return;
+  }
   if (action === 'wa-reminder' && code) {
     const wa = await buildWaReminder(code);
     if (!wa) {
@@ -471,9 +520,16 @@ function bindEvents() {
   overlayEl.addEventListener('click', handleClick, true);
   document.addEventListener('submit', handleSubmit);
   document.addEventListener('change', async (e) => {
+    const advanceField = e.target.closest('[data-advance-field]');
+    if (advanceField && state.advance) {
+      applyAdvanceChange(state.advance, advanceField.dataset.advanceField, advanceField.value);
+      // Selects/date inputs redraw the live summary; text fields are synced on `input`.
+      if (advanceField.dataset.advanceRerender === '1') renderOverlay(overlayEl, state);
+      return;
+    }
     const proofInput = e.target.closest('[data-action="proof-file"]');
     if (proofInput?.files?.[0]) {
-      const target = state.attachProof || state.markPaid;
+      const target = state.attachProof || state.markPaid || state.advance?.form;
       if (!target) return;
       try {
         const images = await prepareProofImages(proofInput.files[0]);
@@ -529,6 +585,14 @@ function bindEvents() {
       data: plan.data,
     };
     renderOverlay(overlayEl, state);
+  });
+  // Advance sheet text fields (ref/note): keep them in state on every keystroke without
+  // re-rendering the sheet, so the focused input (and the iOS keyboard) stay put.
+  document.addEventListener('input', (e) => {
+    const advanceField = e.target.closest('[data-advance-field]');
+    if (!advanceField || !state.advance) return;
+    if (advanceField.dataset.advanceRerender === '1') return;
+    applyAdvanceChange(state.advance, advanceField.dataset.advanceField, advanceField.value);
   });
   window.addEventListener('hashchange', () => render());
 }

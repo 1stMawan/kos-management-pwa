@@ -130,6 +130,24 @@ test('all overlay sheets: close buttons have aria-label, 44px target, aria-hidde
     filter: 'all',
     historyPeriod: null,
     markPaid: { code: 'K01', tenantName: 'Siti', amount: 1500000, method: 'BCA', paymentRef: '', preview: null },
+    advance: {
+      code: 'K01',
+      tenantName: 'Siti',
+      room: { code: 'K01', tenantName: 'Siti', vacant: false, rent: 1500000, dueDay: 5 },
+      bills: [],
+      form: {
+        months: 3,
+        startPeriod: '2026-12',
+        paidDate: '2026-12-31',
+        method: 'Transfer BCA',
+        paymentRef: '',
+        preview: null,
+        proofThumb: null,
+        proofImage: null,
+      },
+      busy: false,
+      error: null,
+    },
     attachProof: { billId: 'K01_2026-12', code: 'K01', tenantName: 'Siti', amount: 1500000, method: 'BCA', paymentRef: '', preview: null },
     proof: { roomCode: 'K01', tenantName: 'Siti', amount: 1500000, proofImage: 'data:image/png;base64,AA', paidAtLabel: '', paymentLine: 'BCA' },
     importConfirm: { roomCount: 10, billCount: 3, exportedAtLabel: '31 Des 2026', sizeLabel: '4 KB', fileName: 'backup.json' },
@@ -137,9 +155,9 @@ test('all overlay sheets: close buttons have aria-label, 44px target, aria-hidde
   });
 
   const closeButtons = [...el.innerHTML.matchAll(/<button\b[^>]*data-action="close-[a-z-]+"[^>]*>.*?<\/button>/g)].map((m) => m[0]);
-  // 5 close actions, each with an aria-label (close-mark-paid/attach/proof sheets also close on backdrop).
+  // 6 close actions, each with an aria-label (close-mark-paid/advance/attach/proof sheets also close on backdrop).
   const labelled = closeButtons.filter((b) => /aria-label="Tutup"/.test(b));
-  assert.equal(labelled.length, 5, 'every sheet close button needs aria-label="Tutup"');
+  assert.equal(labelled.length, 6, 'every sheet close button needs aria-label="Tutup"');
   for (const b of labelled) assert.match(b, /w-11 h-11/, `close button under 44px: ${b}`);
   assertIconOnlyButtonsLabelled(el.innerHTML, 'overlays');
   assert.doesNotMatch(el.innerHTML, /focus:outline-none/);
