@@ -47,6 +47,7 @@ migration, and never break an older export file.
 | `demoData` | boolean | always false for real data |
 | `billingPeriod` | string `YYYY-MM` | last period the billing pass ran for |
 | `seeded` | boolean | read by `exportSnapshot()` |
+| `lastExportAt` | string (ISO) | set on every successful backup export (compact or full); read by the Settings/dashboard backup health line — absent on older devices, treated as "Belum pernah" |
 
 ## Invariants
 
@@ -78,6 +79,26 @@ migration, and never break an older export file.
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
 | `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
+| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine` |
+| `js/storage-info.js` | `PERSIST_GRANTED_TEXT`, `PERSIST_DENIED_TEXT`, `formatStorageBytes`, `requestPersistentStorage`, `readStorageInfo`, `storageUsageLabel`, `storagePersistLabel` |
+
+## Backup export modes and health
+
+Settings offers two export buttons (no schema change):
+
+- **Ekspor ringkas** (default): same snapshot as `exportSnapshot()` but each bill's
+  `proofImage` is omitted; `proofThumb`, every room and every bill stay. File name
+  `dahlia-kost-backup-YYYY-MM-DD.json`. Importable: `js/backup.js` validates `proofImage`
+  only when present, and a missing `proofImage` is stored as absent (read paths use
+  `proofThumb` as fallback).
+- **Ekspor lengkap**: the untouched snapshot including `proofImage`. File name
+  `dahlia-kost-backup-YYYY-MM-DD-lengkap.json`.
+
+On a successful export (share sheet resolved or download triggered) the app stores
+`meta.lastExportAt` (ISO string, best effort — a failed meta write never fails the export).
+Settings always shows `Terakhir backup: <Hari ini | N hari lalu | Belum pernah>` and the
+dashboard shows the same line plus a nudge when there is no backup yet or the last one is
+older than 30 days.
 
 ## Advance payment (bayar lanjut)
 
