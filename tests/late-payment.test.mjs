@@ -17,6 +17,7 @@ import {
   completeMarkPaid,
   completeMarkPaidBill,
   openMarkPaidBill,
+  undoMarkPaid,
   undoMarkPaidBill,
 } from '../js/actions.js';
 import { normalizeRoomOnSave } from '../js/room-model.js';
@@ -240,4 +241,11 @@ test('the current-period path still works through completeMarkPaid and undoMarkP
   // Second attempt on the same bill is a silent no-op.
   assert.equal(await completeMarkPaid('K01', { method: 'Tunai' }, { markPaid: null }), undefined);
   assert.equal((await getBill(id)).paymentRef, 'TRX-CUR');
+  // Leaving the period is allowed from the current-period path too.
+  const undoMsg = await undoMarkPaid('K01', { markPaid: null });
+  assert.match(undoMsg, /belum bayar/);
+  const bill = await getBill(id);
+  assert.equal(bill.status, 'unpaid');
+  assert.equal(bill.paymentRef, null);
+  assert.equal(bill.paidAt, null);
 });
