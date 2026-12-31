@@ -1,5 +1,5 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v28: advance payment UI (bayar lanjut) on top of v27 master.
+// v28: advance payment UI + billing rules UI on top of v27 master.
 const CACHE = 'kosku-cache-v28';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
@@ -18,6 +18,7 @@ const PRECACHE = [
   './js/backup.js',
   './js/backfill.js',
   './js/bill-sync.js',
+  './js/billing-view.js',
   './js/import-flow.js',
   './js/export-flow.js',
   './js/db.js',

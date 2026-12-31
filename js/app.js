@@ -20,15 +20,27 @@ import {
   formatPaidDateTime,
   paymentLabel,
   parsePeriod,
+  billId,
 } from './utils.js';
 import {
   openMarkPaidSheet,
+  openMarkPaidBill,
   completeMarkPaid,
+  completeMarkPaidBill,
   undoMarkPaid,
+  undoMarkPaidBill,
+  backfillBills,
   buildWaReminder,
   openAttachProofSheet,
   saveAttachedProof,
 } from './actions.js';
+import {
+  backfillDefaults,
+  backfillMonthOptions,
+  backfillPreview,
+  backfillToastMessage,
+  vacateConfirmMessage,
+} from './billing-view.js';
 import { prepareProofImages } from './media.js';
 import { applyAdvanceChange, createAdvanceSheet, submitAdvance } from './advance-ui.js';
 import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
@@ -75,6 +87,7 @@ const state = {
   markPaid: null,
   advance: null,
   attachProof: null,
+  backfill: null,
   proof: null,
   importConfirm: null,
   toast: null,
@@ -237,8 +250,86 @@ async function handleClick(event) {
       showToast('Kamar kosong — isi penghuni dulu');
       return;
     }
-    state.markPaid = sheet;
+    state.markPaid = { ...sheet, mode: 'current' };
     renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'mark-paid-bill') {
+    const sheet = await openMarkPaidBill(el.dataset.id);
+    if (!sheet) {
+      showToast('Tagihan sudah lunas atau tidak ditemukan');
+      return;
+    }
+    state.markPaid = { ...sheet, mode: 'bill' };
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'undo-paid-bill') {
+    if (!window.confirm('Batalkan status lunas tagihan ini? Bukti yang tersimpan ikut dihapus.')) return;
+    const result = await undoMarkPaidBill(el.dataset.id);
+    await render();
+    showToast(result.ok ? result.message : result.error || 'Gagal membatalkan status lunas');
+    return;
+  }
+  if (action === 'open-backfill' && code) {
+    const today = new Date();
+    const room = await getRoom(code);
+    if (!room || isRoomVacant(room)) {
+      showToast('Kamar kosong — tagihan tidak bisa dibuat');
+      return;
+    }
+    const bills = await getBillsForRoom(code);
+    const { months } = backfillMonthOptions({ room, bills, today });
+    if (!months.length) {
+      showToast('Belum ada bulan yang bisa ditagih');
+      return;
+    }
+    const { startPeriod, endPeriod } = backfillDefaults({ room, bills, today });
+    state.backfill = {
+      code,
+      tenantName: room.tenantName,
+      startPeriod,
+      endPeriod,
+      options: months,
+      preview: backfillPreview({ room, bills, startPeriod, endPeriod, today }),
+      running: false,
+      error: null,
+    };
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'close-backfill') {
+    if (state.backfill?.running) return;
+    state.backfill = null;
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'confirm-backfill') {
+    const bf = state.backfill;
+    if (!bf || bf.running) return;
+    bf.running = true;
+    bf.error = null;
+    renderOverlay(overlayEl, state);
+    let result;
+    try {
+      result = await backfillBills({
+        roomCode: bf.code,
+        startPeriod: bf.startPeriod,
+        endPeriod: bf.endPeriod,
+      });
+    } catch (err) {
+      result = { ok: false, error: err?.message || 'Gagal membuat tagihan terlewat' };
+    }
+    if (!result.ok) {
+      // Keep the sheet open with the chosen range intact so the owner can retry.
+      bf.running = false;
+      bf.error = result.error || 'Gagal membuat tagihan terlewat';
+      renderOverlay(overlayEl, state);
+      return;
+    }
+    state.backfill = null;
+    showToast(backfillToastMessage(result));
+    await render();
     return;
   }
   if (action === 'attach-proof') {
@@ -298,29 +389,47 @@ async function handleClick(event) {
     return;
   }
   if (action === 'confirm-mark-paid') {
-    if (!state.markPaid?.code) return;
+    const sheet = state.markPaid;
+    if (!sheet?.code || sheet.running) return;
     const form = overlayEl.querySelector('#mark-paid-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
-    const result = await guardWrite(() =>
-      completeMarkPaid(
-        state.markPaid.code,
-        {
-          method,
-          paymentRef,
-          proofThumb: state.markPaid.proofThumb,
-          proofImage: state.markPaid.proofImage,
-        },
-        state,
-      ),
-    );
-    if (!result.ok) {
+    const payload = {
+      method,
+      paymentRef,
+      proofThumb: sheet.proofThumb,
+      proofImage: sheet.proofImage,
+    };
+    sheet.running = true;
+    if (sheet.mode === 'bill' && sheet.billId) {
+      // Late payment: settles that specific stored bill, never the current one.
+      const wrapped = await guardWrite(() => completeMarkPaidBill(sheet.billId, payload, state));
+      if (!wrapped.ok) {
+        // Keep the sheet open with the typed reference and attached photo.
+        sheet.running = false;
+        showToast(wrapped.message, 4000);
+        return;
+      }
+      const billResult = wrapped.value;
+      if (!billResult.ok) {
+        state.markPaid = null;
+        await render();
+        showToast(billResult.error || 'Gagal menandai lunas', 3500);
+        return;
+      }
+      await render();
+      showToast(billResult.message);
+      return;
+    }
+    const wrapped = await guardWrite(() => completeMarkPaid(sheet.code, payload, state));
+    if (!wrapped.ok) {
       // Keep the sheet open with the typed reference and attached photo.
-      showToast(result.message, 4000);
+      sheet.running = false;
+      showToast(wrapped.message, 4000);
       return;
     }
     await render();
-    if (result.value) showToast(result.value);
+    if (wrapped.value) showToast(wrapped.value);
     return;
   }
   if (action === 'open-advance' && code) {
@@ -492,6 +601,14 @@ async function handleSubmit(event) {
   event.preventDefault();
   const code = form.dataset.code;
   const fd = new FormData(form);
+  // Saving a room as vacant deletes its current unpaid bill: confirm first so the bill
+  // is never lost by an accidental toggle. Paid bills and past periods stay.
+  if (fd.get('vacant')) {
+    const now = new Date();
+    const currentBill = await getBill(billId(code, periodKey(now.getFullYear(), now.getMonth())));
+    const prompt = vacateConfirmMessage(currentBill);
+    if (prompt && !window.confirm(prompt)) return;
+  }
   const result = await saveRoomEdit(code, fd);
   if (!result.ok) {
     // Stay on the edit form with the typed values; nothing is replaced.
@@ -520,6 +637,24 @@ function bindEvents() {
   overlayEl.addEventListener('click', handleClick, true);
   document.addEventListener('submit', handleSubmit);
   document.addEventListener('change', async (e) => {
+    const backfillRange = e.target.closest('[data-action="backfill-range"]');
+    if (backfillRange && state.backfill) {
+      if (state.backfill.running) return;
+      if (backfillRange.name === 'startPeriod') state.backfill.startPeriod = backfillRange.value;
+      else if (backfillRange.name === 'endPeriod') state.backfill.endPeriod = backfillRange.value;
+      const room = await getRoom(state.backfill.code);
+      const bills = room ? await getBillsForRoom(state.backfill.code) : [];
+      state.backfill.preview = backfillPreview({
+        room,
+        bills,
+        startPeriod: state.backfill.startPeriod,
+        endPeriod: state.backfill.endPeriod,
+        today: new Date(),
+      });
+      state.backfill.error = null;
+      renderOverlay(overlayEl, state);
+      return;
+    }
     const advanceField = e.target.closest('[data-advance-field]');
     if (advanceField && state.advance) {
       applyAdvanceChange(state.advance, advanceField.dataset.advanceField, advanceField.value);
