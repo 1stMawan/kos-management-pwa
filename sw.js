@@ -25,6 +25,7 @@ const PRECACHE = [
   './js/storage-info.js',
   './js/actions.js',
   './js/media.js',
+  './js/reminders.js',
   './js/room-model.js',
   './js/render.js',
   './js/render-setup.js',

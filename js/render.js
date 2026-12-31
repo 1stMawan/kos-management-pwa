@@ -22,6 +22,7 @@ import {
 } from './utils.js';
 import { shellHeader } from './shell.js';
 import { PAYMENT_METHODS } from './actions.js';
+import { buildTodayReminders } from './reminders.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 import { backupStatus, backupStatusLine } from './export-flow.js';
 import { storagePersistLabel, storageUsageLabel } from './storage-info.js';
@@ -113,6 +114,25 @@ export async function renderDashboard(appEl, state) {
     const status = paymentStatus(bill || { status: 'unpaid' }, due, now);
     return { room, bill, status, due };
   });
+  // "Pengingat hari ini": unpaid current-period bills that are overdue, due today or
+  // due within 3 days. Only stored bill data is used — no bill is created or moved.
+  const reminders = buildTodayReminders({ rooms, bills, today: now });
+  const reminderRows = reminders
+    .map(
+      (r) => `<button type="button" data-action="open-detail" data-code="${escapeHtml(r.code)}" class="w-full flex items-center justify-between gap-sm px-md py-sm rounded bg-surface-container-high border border-outline-variant text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="font-mono text-mono-md text-primary shrink-0">${escapeHtml(r.code)}</span>
+          <span class="font-body text-body-sm text-on-surface flex-1 min-w-0 truncate">${escapeHtml(r.tenantName)}</span>
+          <span class="font-mono text-mono-sm text-on-surface tabular-nums shrink-0">${formatRupiah(r.amount)}</span>
+          <span class="${r.status.badgeClass}">${escapeHtml(r.status.label)}</span>
+        </button>`,
+    )
+    .join('');
+  const reminderSection = reminders.length
+    ? `<details class="rounded bg-surface-container border border-outline-variant"${reminders.length <= 3 ? ' open' : ''}>
+        <summary class="flex items-center justify-between gap-sm px-md py-sm cursor-pointer font-label text-label-lg text-on-surface"><span>Pengingat hari ini</span><span class="font-mono text-mono-sm text-primary tabular-nums">${reminders.length} kamar</span></summary>
+        <div class="flex flex-col gap-xs px-md pb-md">${reminderRows}</div>
+      </details>`
+    : '';
   let paidCount = 0;
   let unpaidCount = 0;
   let vacantCount = 0;
@@ -174,6 +194,7 @@ export async function renderDashboard(appEl, state) {
     <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
       ${shellHeader({ tab: 'kamar', subtitle })}
       <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+        ${reminderSection}
         <article class="flex flex-col gap-md p-lg rounded bg-surface-container border border-outline-variant">
           <header class="flex items-center justify-between"><h2 class="font-label text-label-sm text-on-surface-variant">Pemasukan ${monthLabel(year, monthIndex).split(' ')[0]}</h2><span class="font-mono text-mono-sm text-primary tabular-nums">${paidCount}/${occupiedCount || 0} Lunas</span></header>
           <p class="font-display text-display-lg-mobile text-on-surface tabular-nums">${formatRupiah(collected)}</p>
