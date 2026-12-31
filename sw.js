@@ -6,6 +6,7 @@ const PRECACHE = [
   './index.html',
   './manifest.webmanifest',
   './js/app.js',
+  './js/advance.js',
   './js/backup.js',
   './js/bill-sync.js',
   './js/import-flow.js',

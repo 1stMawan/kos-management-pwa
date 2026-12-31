@@ -42,6 +42,37 @@ function requestToPromise(req) {
   });
 }
 
+/**
+ * Run `fn({ store, request })` inside one IndexedDB transaction.
+ * `store(name)` returns the object store for that transaction, `request(req)` wraps an
+ * IDBRequest in a Promise. A throw from `fn` aborts the transaction, so no partial
+ * writes survive; the error is re-thrown to the caller.
+ */
+export async function runTransaction(storeNames, mode, fn) {
+  const t = await tx(storeNames, mode);
+  const finished = new Promise((resolve, reject) => {
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error || new Error('Database transaction failed'));
+    t.onabort = () => reject(t.error || new Error('Database transaction aborted'));
+  });
+  try {
+    const result = await fn({
+      store: (name) => t.objectStore(name),
+      request: requestToPromise,
+    });
+    await finished;
+    return result;
+  } catch (err) {
+    try {
+      t.abort();
+    } catch {
+      /* transaction already finished or aborted */
+    }
+    await finished.catch(() => {});
+    throw err;
+  }
+}
+
 export async function getMeta(key) {
   const t = await tx(['meta']);
   return requestToPromise(t.objectStore('meta').get(key));

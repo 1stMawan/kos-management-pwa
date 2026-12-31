@@ -29,6 +29,7 @@ migration, and never break an older export file.
 | `id` | string | `${roomCode}_${period}`, e.g. `K01_2026-12` |
 | `roomCode` | string | room `code` |
 | `period` | string | `YYYY-MM` (index `by_period`) |
+| `tenantName` | string | optional snapshot of the tenant when the bill was created; absent on older bills — no migration |
 | `amount` | number | rupiah, copied from `room.rent` |
 | `dueDate` | string | ISO timestamp of `dueDay` in that month |
 | `status` | `'unpaid'` \| `'paid'` | |
@@ -61,17 +62,80 @@ migration, and never break an older export file.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
    `Invalid backup format` otherwise, leaving existing data untouched on failure.
 7. `normalizeRoomOnSave` trims fields and empties tenant fields when vacated.
+8. Advance payment ("bayar lanjut") only writes bills for a non-vacant room, one bill per
+   room/period, never rewrites the `amount` of an existing bill, skips periods that are
+   already paid, writes everything in one transaction (no partial writes) and is
+   idempotent — see "Advance payment (bayar lanjut)" below.
 
 ## Module surface
 
 | module | exports |
 |---|---|
-| `js/db.js` | `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `getBillsForPeriod`, `getBillsForRoom`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
+| `js/db.js` | `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `getBillsForPeriod`, `getBillsForRoom`, `runTransaction`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
 | `js/seed.js` | `ensureSeeded`, `completeSetupWizard`, `ensureBillsForCurrentPeriod` |
-| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `completeMarkPaid`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `buildWaReminder` |
+| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `completeMarkPaid`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `buildWaReminder` |
+| `js/advance.js` | `MAX_ADVANCE_MONTHS`, `planAdvancePayment`, `applyAdvancePayment` |
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
 | `js/utils.js` | `formatRupiah`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
+
+## Advance payment (bayar lanjut)
+
+A tenant can pay N consecutive months upfront. Implemented in `js/advance.js`, exposed as
+the `advance-payment` action in `js/actions.js`. No schema change and no `DB_VERSION` bump:
+it only writes the `bills` shape above (including the optional `tenantName` snapshot).
+
+### Action `advance-payment`
+
+Handler: `advancePayment(payload)` in `js/actions.js`, also mapped as
+`ACTION_HANDLERS['advance-payment']`; delegates to `applyAdvancePayment(payload)`.
+
+Payload:
+
+| field | type | notes |
+|---|---|---|
+| `room` | string \| room object | room `code` or a room record; the stored room is authoritative |
+| `months` | number | integer 1..12 consecutive months |
+| `startPeriod` | string | `YYYY-MM`, past or future |
+| `paidAt` | string (optional) | ISO timestamp; defaults to now |
+| `paymentMethod` | string (optional) | defaults to `Transfer` |
+| `paymentRef` | string (optional) | trimmed; null when empty |
+| `paymentNote` | string (optional) | accepted for symmetry; the stored note is always derived by `paymentLabel()` (`method • ref`, else method) |
+| `proofThumb`, `proofImage` | string \| null (optional) | attached to every bill written (one lump payment covers several months) |
+
+Response: `{ok, created, updated, skipped, total, periods, error}` — `created` / `updated` /
+`skipped` are bill counts, `total` is the rupiah sum of the bills written (created +
+marked-paid; skipped bills add nothing), `periods` is the covered `YYYY-MM` list in order,
+`error` is an Indonesian message when `ok` is false (null otherwise).
+
+Rules for each period from `startPeriod` for `months` months, id `${roomCode}_${period}`:
+
+- no bill → create it **paid**: `amount` = `room.rent`, `dueDate` from `room.dueDay`,
+  `status` `paid`, `paidAt`, payment fields, proof and the `tenantName` snapshot;
+- bill exists `unpaid` → mark paid, keeping its stored `amount` and `dueDate` (history is
+  not rewritten) and stamping `paidAt` / payment fields / proof (a proof already on the
+  bill is kept when the payload has none);
+- bill exists `paid` → skip, untouched, no duplicate.
+
+Validation and safety:
+
+- `months` must be an integer 1..12 and `startPeriod` a valid `YYYY-MM`; invalid input
+  returns `ok: false` with an Indonesian error and zero writes.
+- The room must exist and be non-vacant (invariant 1). Vacant →
+  `{ok: false, error: 'Kamar kosong'}`; unknown → `{ok: false, error: 'Kamar tidak ditemukan'}`;
+  both write nothing.
+- Reads the room + its bills and writes every changed bill in ONE IndexedDB transaction
+  (`runTransaction`). Any failure aborts it: no partial writes.
+- Idempotent: rerunning with the same inputs (or different payment details) skips every
+  already-paid period → `created: 0, updated: 0, total: 0`.
+
+### Planner `planAdvancePayment({ room, months, startPeriod, today, existingBills, payment })`
+
+Pure — no DOM, no IndexedDB. `existingBills` is the room's stored bill list (matched by
+`id`), `today` the reference clock (default `paidAt`), `payment` the optional payment
+fields. Returns `{ok, error, actions, periods, created, updated, skipped, total}` where each
+action is `{action: 'create' | 'mark-paid' | 'skip', period, id, bill}` and `bill` is the
+exact record to store. `applyAdvancePayment` writes the non-skip actions.
 
 ## Covered by `tests/flow.test.mjs` (9 flow tests)
 
@@ -82,6 +146,13 @@ rejected without touching data → monthly pass keeps a paid bill → WA reminde
 
 Plus `tests/bill-sync.test.mjs` (4 flow tests) for the save-room-form → bill sync path
 (invariants 1 and 3 above).
+
+Plus `tests/advance.test.mjs` (9 flow tests) for advance payment (bayar lanjut): 3-month
+create (amount, due dates, paidAt, ref, proof), skip / mark-paid / create mix with the
+stored amount kept, idempotent rerun, vacant and unknown room with zero writes, invalid
+`months` / `startPeriod` / `paidAt` rejected without writes, proof on every written bill,
+pure planner with year rollover, transaction abort (no partial writes), and the
+`ACTION_HANDLERS['advance-payment']` dispatch with the default `paidAt`.
 
 ## Known gap — closed
 
