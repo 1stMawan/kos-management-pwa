@@ -1,10 +1,16 @@
-const CACHE = 'kosku-cache-v24';
+// Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
+const CACHE = 'kosku-cache-v25';
+// Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
+const STATUS_CACHE = 'kosku-sw-status';
+const STATUS_KEY = './sw-status.json';
 
 // Relative paths so the app works under a subpath (e.g. GitHub Pages /repo/).
+// Everything is same-origin: the shell has no third-party render dependency.
 const PRECACHE = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './css/app.css',
   './js/app.js',
   './js/backup.js',
   './js/bill-sync.js',
@@ -18,29 +24,73 @@ const PRECACHE = [
   './js/render.js',
   './js/render-setup.js',
   './js/shell.js',
-  './js/tailwind-config.js',
+  './js/sw-status.js',
+  './fonts/fira-code-500.woff2',
+  './fonts/noto-sans-400-600.woff2',
+  './fonts/sora-600-700.woff2',
+  './fonts/material-symbols-outlined.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  'https://cdn.tailwindcss.com?plugins=forms,container-queries',
-  'https://fonts.googleapis.com/css2?family=Sora:wght@600;700&display=swap',
-  'https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600&display=swap',
-  'https://fonts.googleapis.com/css2?family=Fira+Code:wght@500&display=swap',
-  'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block',
 ];
+
+async function writeStatus(status) {
+  // Cache API writes survive a failed install, so the page can still read the reason.
+  const cache = await caches.open(STATUS_CACHE);
+  await cache.put(
+    STATUS_KEY,
+    new Response(JSON.stringify(status), { headers: { 'content-type': 'application/json' } }),
+  );
+  return status;
+}
+
+/**
+ * Cache every shell entry independently and report the outcome.
+ * A partial cache is never activated: the caller only calls skipWaiting() when ok is true.
+ */
+async function precacheShell() {
+  const cache = await caches.open(CACHE);
+  const results = await Promise.allSettled(PRECACHE.map((url) => cache.add(url)));
+  const failed = [];
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') failed.push(PRECACHE[index]);
+  });
+  const status = {
+    ok: failed.length === 0,
+    cache: CACHE,
+    total: PRECACHE.length,
+    cached: PRECACHE.length - failed.length,
+    failed,
+    at: new Date().toISOString(),
+  };
+  await writeStatus(status);
+  return status;
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE).catch(() => {}))
+    precacheShell().then(async (status) => {
+      if (status.ok) {
+        await self.skipWaiting();
+        return;
+      }
+      // Drop the half-filled cache and fail the install: the browser keeps the previous
+      // worker (old shell keeps working offline) and retries on the next update check.
+      await caches.delete(CACHE);
+      throw new Error(`precache failed: ${status.failed.join(', ')}`);
+    }),
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    )
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE && key !== STATUS_CACHE)
+          .map((key) => caches.delete(key)),
+      ),
+    ),
   );
   self.clients.claim();
 });
@@ -63,12 +113,12 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(request))
+        .catch(() => caches.match(request)),
     );
     return;
   }
 
-  // Cross-origin (Tailwind CDN, Google Fonts): cache-first.
+  // No cross-origin render assets remain; keep a cache-first path for anything external.
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
@@ -81,6 +131,6 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => cached);
-    })
+    }),
   );
 });

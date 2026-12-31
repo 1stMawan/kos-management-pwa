@@ -22,6 +22,7 @@ import {
 import { shellHeader } from './shell.js';
 import { PAYMENT_METHODS } from './actions.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
+import { shellStatusLabel } from './sw-status.js';
 
 // Icon-only sheet close buttons: 44px hit target; -mr-sm keeps the glyph where it was.
 const closeBtnCls = '-mr-sm inline-flex w-11 h-11 items-center justify-center rounded';
@@ -339,7 +340,7 @@ export async function renderEdit(appEl, code) {
   return true;
 }
 
-export async function renderKelola(appEl) {
+export async function renderKelola(appEl, shellStatus = null) {
   const rooms = await getAllRooms();
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
@@ -352,6 +353,10 @@ export async function renderKelola(appEl) {
         <p class="font-body text-body-sm text-on-surface-variant">Hapus data demo/tagihan lama di HP ini (ekspor backup dulu kalau perlu).</p>
       </section>
       <section class="flex flex-col gap-md">${rooms.map((r) => `<button type="button" data-action="open-edit" data-code="${r.code}" class="flex justify-between p-md rounded bg-surface-container border border-outline-variant text-left"><span class="font-mono text-primary">${r.code}</span><span class="font-title text-title-md flex-1 mx-md">${escapeHtml(roomDisplayName(r))}</span><span class="font-mono text-mono-sm">${formatRupiah(r.rent)}</span></button>`).join('')}</section>
+      <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-xs">
+        <h2 class="font-title text-title-md text-on-surface">Aplikasi offline</h2>
+        <p class="font-body text-body-sm ${shellStatus && !shellStatus.ok ? 'text-warning' : 'text-on-surface-variant'}">${escapeHtml(shellStatusLabel(shellStatus))}</p>
+      </section>
     </main></div>`;
 }
 
