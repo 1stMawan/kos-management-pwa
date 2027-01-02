@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "exportedAt": "2026-10-01T03:00:00.000Z",
+  "seeded": true,
+  "rooms": [
+    {
+      "code": "K03",
+      "vacant": false,
+      "tenantName": "Pak Budi",
+      "phone": "085712345678",
+      "rent": 1000000,
+      "dueDay": 5,
+      "amenities": "Kipas",
+      "occupation": "Guru",
+      "area": "Denpasar",
+      "moveInDate": "2026-02-01",
+      "emergencyName": null,
+      "emergencyPhone": null
+    },
+    {
+      "code": "K04",
+      "vacant": true,
+      "tenantName": "",
+      "phone": "",
+      "rent": 1000000,
+      "dueDay": 15,
+      "amenities": "Kipas",
+      "occupation": "",
+      "area": "",
+      "moveInDate": null,
+      "emergencyName": null,
+      "emergencyPhone": null
+    }
+  ],
+  "bills": [
+    {
+      "id": "K03_2026-09",
+      "roomCode": "K03",
+      "period": "2026-09",
+      "amount": 1000000,
+      "dueDate": "2026-09-05T00:00:00.000Z",
+      "status": "paid",
+      "paidAt": "2026-09-05T04:00:00.000Z",
+      "paymentMethod": "Transfer BRI",
+      "paymentRef": null,
+      "paymentNote": "Transfer BRI"
+    },
+    {
+      "id": "K03_2026-10",
+      "roomCode": "K03",
+      "period": "2026-10",
+      "amount": 1000000,
+      "dueDate": "2026-10-05T00:00:00.000Z",
+      "status": "unpaid",
+      "paidAt": null,
+      "paymentMethod": null,
+      "paymentRef": null,
+      "paymentNote": null
+    }
+  ]
+}

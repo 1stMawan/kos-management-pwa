@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "exportedAt": "2026-12-31T10:15:00.000Z",
+  "seeded": true,
+  "rooms": [
+    {
+      "code": "K01",
+      "vacant": false,
+      "tenantName": "Bu Sri",
+      "phone": "081234567890",
+      "rent": 1250000,
+      "dueDay": 5,
+      "amenities": "Kipas + KM Luar",
+      "occupation": "Karyawan",
+      "area": "Kuta",
+      "moveInDate": "2026-01-05",
+      "emergencyName": "Pak Wayan",
+      "emergencyPhone": "081299998888"
+    },
+    {
+      "code": "K02",
+      "vacant": true,
+      "tenantName": "",
+      "phone": "",
+      "rent": 1000000,
+      "dueDay": 10,
+      "amenities": "AC + KM Dalam",
+      "occupation": "",
+      "area": "",
+      "moveInDate": null,
+      "emergencyName": null,
+      "emergencyPhone": null
+    }
+  ],
+  "bills": [
+    {
+      "id": "K01_2026-11",
+      "roomCode": "K01",
+      "period": "2026-11",
+      "tenantName": "Bu Sri",
+      "amount": 1250000,
+      "dueDate": "2026-11-05T00:00:00.000Z",
+      "status": "paid",
+      "paidAt": "2026-11-04T02:10:00.000Z",
+      "paymentMethod": "Transfer BCA",
+      "paymentRef": "TRX-111",
+      "paymentNote": "Transfer BCA • TRX-111",
+      "proofThumb": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDTHUMB11"
+    },
+    {
+      "id": "K01_2026-12",
+      "roomCode": "K01",
+      "period": "2026-12",
+      "tenantName": "Bu Sri",
+      "amount": 1250000,
+      "dueDate": "2026-12-05T00:00:00.000Z",
+      "status": "paid",
+      "paidAt": "2026-12-03T05:30:00.000Z",
+      "paymentMethod": "QRIS",
+      "paymentRef": null,
+      "paymentNote": "QRIS",
+      "proofThumb": null
+    },
+    {
+      "id": "K02_2026-09",
+      "roomCode": "K02",
+      "period": "2026-09",
+      "tenantName": "Mbak Rina",
+      "amount": 1000000,
+      "dueDate": "2026-09-10T00:00:00.000Z",
+      "status": "paid",
+      "paidAt": "2026-09-10T08:00:00.000Z",
+      "paymentMethod": "Tunai",
+      "paymentRef": null,
+      "paymentNote": "Tunai",
+      "proofThumb": null
+    }
+  ]
+}
