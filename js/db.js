@@ -1,5 +1,5 @@
 const DB_NAME = 'kosku-emerald';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise;
 
@@ -21,6 +21,10 @@ function openDb() {
         }
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('expenses')) {
+          const expenses = db.createObjectStore('expenses', { keyPath: 'id' });
+          expenses.createIndex('by_period', 'period', { unique: false });
         }
       };
     });
@@ -141,14 +145,49 @@ export async function getBillsForRoom(roomCode) {
   return requestToPromise(idx.getAll(roomCode));
 }
 
+/** Sort expenses by date asc, then id asc (stable order for lists, export and import). */
+function compareExpenses(a, b) {
+  const ta = Date.parse(a.date);
+  const tb = Date.parse(b.date);
+  if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb) return ta - tb;
+  const byDate = String(a.date).localeCompare(String(b.date));
+  if (byDate !== 0) return byDate;
+  return String(a.id).localeCompare(String(b.id));
+}
+
+export async function getExpensesForPeriod(period) {
+  const t = await tx(['expenses']);
+  const idx = t.objectStore('expenses').index('by_period');
+  const all = await requestToPromise(idx.getAll(period));
+  return all.sort(compareExpenses);
+}
+
+/** Every stored expense, sorted by date asc then id asc. */
+export async function getAllExpenses() {
+  const t = await tx(['expenses']);
+  const all = await requestToPromise(t.objectStore('expenses').getAll());
+  return all.sort(compareExpenses);
+}
+
+export async function putExpense(expense) {
+  const t = await tx(['expenses'], 'readwrite');
+  return requestToPromise(t.objectStore('expenses').put(expense));
+}
+
+export async function deleteExpense(id) {
+  const t = await tx(['expenses'], 'readwrite');
+  return requestToPromise(t.objectStore('expenses').delete(id));
+}
+
 export async function exportSnapshot() {
   // All reads must happen inside ONE transaction: awaiting another helper (which opens
   // its own tx) would auto-commit this one and throw InvalidStateError on later use.
-  const t = await tx(['rooms', 'bills', 'meta']);
-  const [rooms, bills, seeded] = await Promise.all([
+  const t = await tx(['rooms', 'bills', 'meta', 'expenses']);
+  const [rooms, bills, seeded, expenses] = await Promise.all([
     requestToPromise(t.objectStore('rooms').getAll()),
     requestToPromise(t.objectStore('bills').getAll()),
     requestToPromise(t.objectStore('meta').get('seeded')),
+    requestToPromise(t.objectStore('expenses').getAll()),
   ]);
   return {
     version: 1,
@@ -156,6 +195,7 @@ export async function exportSnapshot() {
     seeded: seeded?.value ?? false,
     rooms: rooms.sort((a, b) => a.code.localeCompare(b.code)),
     bills,
+    expenses: expenses.sort(compareExpenses),
   };
 }
 
@@ -169,26 +209,34 @@ export async function deleteBillsForRoom(roomCode) {
 }
 
 export async function clearAllData() {
-  const t = await tx(['rooms', 'bills', 'meta'], 'readwrite');
+  const t = await tx(['rooms', 'bills', 'meta', 'expenses'], 'readwrite');
   await requestToPromise(t.objectStore('rooms').clear());
   await requestToPromise(t.objectStore('bills').clear());
   await requestToPromise(t.objectStore('meta').clear());
+  await requestToPromise(t.objectStore('expenses').clear());
 }
 
 export async function importSnapshot(data, { replace = true } = {}) {
   if (!data || !Array.isArray(data.rooms) || !Array.isArray(data.bills)) {
     throw new Error('Invalid backup format');
   }
-  const t = await tx(['rooms', 'bills', 'meta'], 'readwrite');
+  const t = await tx(['rooms', 'bills', 'meta', 'expenses'], 'readwrite');
   if (replace) {
     await requestToPromise(t.objectStore('rooms').clear());
     await requestToPromise(t.objectStore('bills').clear());
+    // The device mirrors the file: an old backup without `expenses` means no expenses.
+    await requestToPromise(t.objectStore('expenses').clear());
   }
   for (const room of data.rooms) {
     await requestToPromise(t.objectStore('rooms').put(room));
   }
   for (const bill of data.bills) {
     await requestToPromise(t.objectStore('bills').put(bill));
+  }
+  if (Array.isArray(data.expenses)) {
+    for (const expense of data.expenses) {
+      await requestToPromise(t.objectStore('expenses').put(expense));
+    }
   }
   await requestToPromise(
     t.objectStore('meta').put({ key: 'setupComplete', value: true }),

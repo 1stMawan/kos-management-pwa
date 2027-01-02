@@ -1,4 +1,13 @@
-import { getRoom, getBill, putBill, deleteBill } from './db.js';
+import {
+  getRoom,
+  getBill,
+  putBill,
+  deleteBill,
+  getAllExpenses,
+  putExpense,
+  deleteExpense as deleteExpenseRow,
+} from './db.js';
+import { createExpense } from './expenses.js';
 import {
   billId,
   dueDateForPeriod,
@@ -278,6 +287,34 @@ export const ACTION_HANDLERS = {
   'backfill-bills': backfillBills,
   'delete-unpaid-bill': deleteUnpaidBillAction,
 };
+
+/**
+ * Record one expense (pengeluaran). Invalid input never writes.
+ * @returns {Promise<{ok: boolean, expense: object|null, message: string|null, error: string|null}>}
+ */
+export async function addExpense(payload) {
+  const created = createExpense(payload);
+  if (!created.ok) {
+    return { ok: false, expense: null, message: null, error: created.error };
+  }
+  await putExpense(created.expense);
+  return { ok: true, expense: created.expense, message: 'Pengeluaran dicatat', error: null };
+}
+
+/**
+ * Delete one stored expense by id.
+ * @returns {Promise<{ok: boolean, expense: object|null, message: string|null, error: string|null}>}
+ *   `ok: false` when the expense is missing — nothing is deleted then.
+ */
+export async function deleteExpense(id) {
+  const all = await getAllExpenses();
+  const existing = all.find((expense) => expense.id === id);
+  if (!existing) {
+    return { ok: false, expense: null, message: null, error: 'Pengeluaran tidak ditemukan' };
+  }
+  await deleteExpenseRow(id);
+  return { ok: true, expense: existing, message: 'Pengeluaran dihapus', error: null };
+}
 
 export async function buildWaReminder(code) {
   const room = await getRoom(code);

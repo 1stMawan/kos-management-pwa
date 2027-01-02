@@ -18,6 +18,8 @@ export const IMPORT_ERROR_TITLES = {
   BILL_INVALID: 'Data tagihan di backup rusak',
   BILL_DUPLICATE: 'Ada tagihan ganda di backup',
   BILL_ORPHAN: 'Ada tagihan tanpa kamar di backup',
+  EXPENSE_INVALID: 'Data pengeluaran di backup rusak',
+  EXPENSE_DUPLICATE: 'Ada pengeluaran ganda di backup',
 };
 
 /** Human-readable Indonesian byte size: "512 B", "12,5 KB", "2,4 MB". */
@@ -83,11 +85,16 @@ export function planImport({ text, size }) {
   return { ok: true, data: parsed.data, summary: parsed.summary };
 }
 
-/** Toast after a successful import: 'Backup diimpor: 10 kamar, 87 tagihan'. */
+/**
+ * Toast after a successful import: 'Backup diimpor: 10 kamar, 87 tagihan'.
+ * Backups without expenses keep the short message; expenses append ', N pengeluaran'.
+ */
 export function importSuccessMessage(summary) {
   const rooms = summary?.roomCount ?? 0;
   const bills = summary?.billCount ?? 0;
-  return `Backup diimpor: ${rooms} kamar, ${bills} tagihan`;
+  const expenses = summary?.expenseCount ?? 0;
+  const base = `Backup diimpor: ${rooms} kamar, ${bills} tagihan`;
+  return expenses > 0 ? `${base}, ${expenses} pengeluaran` : base;
 }
 
 /** Toast for an export: always quotes the file size, warns when the file can no longer be imported. */

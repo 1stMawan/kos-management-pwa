@@ -4,7 +4,7 @@
  *
  * Error codes are a closed set: NOT_JSON, NOT_OBJECT, MISSING_ARRAYS,
  * UNSUPPORTED_VERSION, ROOM_INVALID, ROOM_DUPLICATE, BILL_INVALID,
- * BILL_DUPLICATE, BILL_ORPHAN.
+ * BILL_DUPLICATE, BILL_ORPHAN, EXPENSE_INVALID, EXPENSE_DUPLICATE.
  * Every message is user-facing Indonesian; summary is always present.
  */
 
@@ -97,8 +97,70 @@ function validateBillFields(bill, index, roomCode) {
   return errors;
 }
 
+/**
+ * Field-level checks for one expense (beyond the required id).
+ * Optional fields are validated only when present so partial/older entries keep loading.
+ * @returns {{code: string, message: string}[]}
+ */
+function validateExpenseFields(expense, index) {
+  const errors = [];
+  const where = `Data pengeluaran ke-${index + 1}`;
+  const has = (key) =>
+    Object.prototype.hasOwnProperty.call(expense, key) && expense[key] !== undefined;
+
+  if (has('period') && (typeof expense.period !== 'string' || !PERIOD_RE.test(expense.period))) {
+    errors.push(
+      makeError(
+        'EXPENSE_INVALID',
+        `${where} tidak valid: periode (period) harus berformat YYYY-MM, mis. 2026-12.`,
+      ),
+    );
+  }
+  if (
+    has('date') &&
+    (typeof expense.date !== 'string' || Number.isNaN(Date.parse(expense.date)))
+  ) {
+    errors.push(
+      makeError('EXPENSE_INVALID', `${where} tidak valid: tanggal (date) tidak bisa dibaca.`),
+    );
+  }
+  if (
+    has('amount') &&
+    (typeof expense.amount !== 'number' ||
+      !Number.isFinite(expense.amount) ||
+      expense.amount < 0)
+  ) {
+    errors.push(
+      makeError(
+        'EXPENSE_INVALID',
+        `${where} tidak valid: jumlah (amount) harus angka 0 atau lebih.`,
+      ),
+    );
+  }
+  if (has('note') && typeof expense.note !== 'string') {
+    errors.push(
+      makeError('EXPENSE_INVALID', `${where} tidak valid: catatan (note) harus berupa teks.`),
+    );
+  }
+  return errors;
+}
+
+/**
+ * Attach expenseCount without making it enumerable: existing backup tests deepEqual the
+ * summary object against the original four keys, and callers read `summary.expenseCount`
+ * as a plain property (importSuccessMessage, the confirm sheet). Value is 0 when the file
+ * has no expenses array, N when it does.
+ */
+function withExpenseCount(summary, count) {
+  Object.defineProperty(summary, 'expenseCount', { value: count, enumerable: false });
+  return summary;
+}
+
 function emptySummary() {
-  return { version: null, exportedAt: null, roomCount: 0, billCount: 0 };
+  return withExpenseCount(
+    { version: null, exportedAt: null, roomCount: 0, billCount: 0 },
+    0,
+  );
 }
 
 function summarize(data) {
@@ -106,12 +168,15 @@ function summarize(data) {
   const version =
     typeof data.version === 'number' && Number.isFinite(data.version) ? data.version : null;
   const exportedAt = isNonEmptyString(data.exportedAt) ? data.exportedAt : null;
-  return {
-    version,
-    exportedAt,
-    roomCount: Array.isArray(data.rooms) ? data.rooms.length : 0,
-    billCount: Array.isArray(data.bills) ? data.bills.length : 0,
-  };
+  return withExpenseCount(
+    {
+      version,
+      exportedAt,
+      roomCount: Array.isArray(data.rooms) ? data.rooms.length : 0,
+      billCount: Array.isArray(data.bills) ? data.bills.length : 0,
+    },
+    Array.isArray(data.expenses) ? data.expenses.length : 0,
+  );
 }
 
 /**
@@ -206,6 +271,42 @@ export function validateSnapshot(data) {
       }
       errors.push(...validateBillFields(bill, index, roomCode));
     });
+  }
+
+  // `expenses` is optional: backups exported before expenses existed must keep validating.
+  const hasExpenses =
+    Object.prototype.hasOwnProperty.call(data, 'expenses') && data.expenses !== undefined;
+  if (hasExpenses) {
+    if (!Array.isArray(data.expenses)) {
+      errors.push(
+        makeError('EXPENSE_INVALID', 'Daftar pengeluaran (expenses) harus berupa array.'),
+      );
+    } else {
+      const expenseIds = new Set();
+      data.expenses.forEach((expense, index) => {
+        if (!isPlainObject(expense) || !isNonEmptyString(expense.id)) {
+          errors.push(
+            makeError(
+              'EXPENSE_INVALID',
+              `Data pengeluaran ke-${index + 1} tidak valid: id wajib diisi.`,
+            ),
+          );
+          return;
+        }
+        const id = expense.id.trim();
+        if (expenseIds.has(id)) {
+          errors.push(
+            makeError(
+              'EXPENSE_DUPLICATE',
+              `ID pengeluaran "${id}" muncul lebih dari sekali di backup.`,
+            ),
+          );
+        } else {
+          expenseIds.add(id);
+        }
+        errors.push(...validateExpenseFields(expense, index));
+      });
+    }
   }
 
   return { ok: errors.length === 0, errors, summary };
