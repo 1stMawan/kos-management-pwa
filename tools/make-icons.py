@@ -1,4 +1,4 @@
-"""Generate Dahlia Kost app icons (512 / 192 / 180 / maskable 512).
+"""Generate Kosku app icons (512 / 192 / 180 / maskable 512).
 
 Style: deep emerald background, mint dahlia with gold petals and a warm core.
 Run:  python3 tools/make-icons.py

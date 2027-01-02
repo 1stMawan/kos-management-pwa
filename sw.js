@@ -1,6 +1,6 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v30: pengeluaran (js/expenses.js) on top of v29.
-const CACHE = 'kosku-cache-v30';
+// v31: app name back to Kosku; bump so clients pick up the renamed bundle.
+const CACHE = 'kosku-cache-v31';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
 const STATUS_KEY = './sw-status.json';

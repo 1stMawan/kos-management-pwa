@@ -1,4 +1,4 @@
-# Conventions — Dahlia Kost PWA
+# Conventions — Kosku PWA
 
 Read this before your first card. It is the short version of how the code in this repo
 is written and how a change gets accepted.

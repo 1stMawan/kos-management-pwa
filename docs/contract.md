@@ -264,11 +264,11 @@ Settings offers two export buttons (no schema change):
 
 - **Ekspor ringkas** (default): same snapshot as `exportSnapshot()` but each bill's
   `proofImage` is omitted; `proofThumb`, every room and every bill stay. File name
-  `dahlia-kost-backup-YYYY-MM-DD.json`. Importable: `js/backup.js` validates `proofImage`
+  `kosku-backup-YYYY-MM-DD.json`. Importable: `js/backup.js` validates `proofImage`
   only when present, and a missing `proofImage` is stored as absent (read paths use
   `proofThumb` as fallback).
 - **Ekspor lengkap**: the untouched snapshot including `proofImage`. File name
-  `dahlia-kost-backup-YYYY-MM-DD-lengkap.json`.
+  `kosku-backup-YYYY-MM-DD-lengkap.json`.
 
 On a successful export (share sheet resolved or download triggered) the app stores
 `meta.lastExportAt` (ISO string, best effort — a failed meta write never fails the export),

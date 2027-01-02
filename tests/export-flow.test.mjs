@@ -145,9 +145,9 @@ test('full export keeps proofImage and round-trips into a wiped device', async (
 
 test('export file names make the mode obvious and keep the date pattern', () => {
   const day = new Date('2026-12-31T05:00:00.000Z');
-  assert.equal(backupFileName('compact', day), 'dahlia-kost-backup-2026-12-31.json');
-  assert.equal(backupFileName(undefined, day), 'dahlia-kost-backup-2026-12-31.json');
-  assert.equal(backupFileName('full', day), 'dahlia-kost-backup-2026-12-31-lengkap.json');
+  assert.equal(backupFileName('compact', day), 'kosku-backup-2026-12-31.json');
+  assert.equal(backupFileName(undefined, day), 'kosku-backup-2026-12-31.json');
+  assert.equal(backupFileName('full', day), 'kosku-backup-2026-12-31-lengkap.json');
 });
 
 test('export toast always shows the size and the mode, and keeps the oversized warning', () => {

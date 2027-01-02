@@ -1,8 +1,8 @@
 {
-  "name": "dahlia-kost",
+  "name": "kosku",
   "private": true,
   "type": "module",
-  "description": "Dahlia Kost - offline boarding-house billing PWA (no build step)",
+  "description": "Kosku — offline boarding-house billing PWA (no build step)",
   "scripts": {
     "test": "node --test --test-reporter=tap tests/",
     "css": "tailwindcss -i css/input.css -o css/app.css --minify"

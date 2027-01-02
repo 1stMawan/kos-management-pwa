@@ -1,7 +1,7 @@
 {
-  "name": "Dahlia Kost — Manajemen Kos",
-  "short_name": "Dahlia Kost",
-  "description": "Kelola tagihan 10 kamar Dahlia Kost dari iPhone.",
+  "name": "Kosku — Manajemen Kos",
+  "short_name": "Kosku",
+  "description": "Kelola tagihan kos dari HP.",
   "lang": "id",
   "start_url": "./index.html",
   "scope": "./",

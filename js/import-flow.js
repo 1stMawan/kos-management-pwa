@@ -10,7 +10,7 @@ export const FILE_TOO_LARGE = 'FILE_TOO_LARGE';
 /** Indonesian heading per frozen backup.js error code; the detail comes from errors[].message. */
 export const IMPORT_ERROR_TITLES = {
   NOT_JSON: 'File backup tidak bisa dibaca',
-  NOT_OBJECT: 'File bukan backup Dahlia Kost',
+  NOT_OBJECT: 'File bukan backup Kosku',
   MISSING_ARRAYS: 'File backup tidak lengkap',
   UNSUPPORTED_VERSION: 'Versi backup tidak didukung',
   ROOM_INVALID: 'Data kamar di backup rusak',

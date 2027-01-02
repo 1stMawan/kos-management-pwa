@@ -1,6 +1,6 @@
 import forms from '@tailwindcss/forms';
 
-/** Dahlia Kost — Tailwind build config. Dev-only: `npm run css` writes the shipped css/app.css. */
+/** Kosku — Tailwind build config. Dev-only: `npm run css` writes the shipped css/app.css. */
 export default {
   darkMode: 'class',
   content: ['./index.html', './js/**/*.js'],
