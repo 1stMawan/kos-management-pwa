@@ -15,6 +15,7 @@ Offline-first boarding house billing PWA (10 rooms). Data is stored in **Indexed
 - **Payment date** — the mark-paid and edit-proof sheets take an optional *Tanggal bayar* so a late-recorded payment keeps its real date; leave empty for today.
 - **Delete a past unpaid bill** — a mistaken bill (wrong backfill range) can be removed from the room's Tagihan list; paid bills and the current month's bill are protected.
 - **Pengeluaran (expenses)** — record expenses (amount, date, note) on the `Pengeluaran` screen; the dashboard shows two numbers for the month — **Masuk** (paid bills) and **Keluar** (expenses). No bookkeeping/balance.
+- **Pengaturan umum** — set your own kos name (shown in the header, defaulting to **Kosku**), the number of rooms (1–99; adding creates empty rooms, removing refuses occupied rooms or rooms with bill history), and a logo (≤512×512). Stored per device and carried by backups; the product title, manifest and icon stay Kosku.
 - **Backup** — settings → export/import JSON; “Reset ke 10 kamar kosong” wipes local data to start fresh.
 
 ## Local preview

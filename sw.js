@@ -1,6 +1,6 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v31: app name back to Kosku; bump so clients pick up the renamed bundle.
-const CACHE = 'kosku-cache-v31';
+// v32: add js/general-settings.js (general settings data core) to the precache.
+const CACHE = 'kosku-cache-v32';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
 const STATUS_KEY = './sw-status.json';
@@ -23,6 +23,7 @@ const PRECACHE = [
   './js/import-flow.js',
   './js/export-flow.js',
   './js/expenses.js',
+  './js/general-settings.js',
   './js/db.js',
   './js/utils.js',
   './js/seed.js',
