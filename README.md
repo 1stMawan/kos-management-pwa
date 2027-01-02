@@ -1,4 +1,4 @@
-# Dahlia Kost PWA
+# Kosku PWA
 
 Offline-first boarding house billing PWA (10 rooms). Data is stored in **IndexedDB** on the device.
 
