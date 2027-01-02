@@ -382,12 +382,26 @@ test('attach-proof, proof viewer and import-confirm overlays render their conten
       billCount: 14,
       exportedAtLabel: '1 Des 2026',
       sizeLabel: '12,3 KB',
-      fileName: 'dahlia-kost-backup-2026-12-01.json',
+      fileName: 'kosku-backup-2026-12-01.json',
     },
   });
   assert.ok(imp.innerHTML.includes('Impor backup?'));
   assert.ok(imp.innerHTML.includes('Impor &amp; ganti data'));
-  assert.ok(imp.innerHTML.includes('dahlia-kost-backup-2026-12-01.json'));
+  assert.ok(imp.innerHTML.includes('kosku-backup-2026-12-01.json'));
+
+  // A backup exported before the Kosku rename keeps showing its own file name.
+  const oldName = `${['dah', 'lia-kost'].join('')}-backup-2026-11-30.json`;
+  const legacy = el();
+  renderOverlay(legacy, {
+    importConfirm: {
+      roomCount: 10,
+      billCount: 14,
+      exportedAtLabel: '30 Nov 2026',
+      sizeLabel: '12,1 KB',
+      fileName: oldName,
+    },
+  });
+  assert.ok(legacy.innerHTML.includes(oldName));
 
   const idle = el();
   renderOverlay(idle, {});

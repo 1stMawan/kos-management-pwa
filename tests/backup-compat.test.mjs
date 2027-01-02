@@ -159,6 +159,22 @@ test('an older backup with only the required bill fields still validates', () =>
   assert.deepEqual(result.errors, []);
 });
 
+test('a backup file with the pre-rename file name still imports (the name is display-only)', async () => {
+  // Backups exported before the Kosku rename used the old app-name prefix
+  // (`<old-prefix>-backup-YYYY-MM-DD.json`). Import never reads the file name: the picker
+  // handler passes only { text, size } to planImport and keeps file.name for the confirm
+  // dialog, so an old-named file goes through the same validate -> import path.
+  // The old prefix is assembled from parts so the repo-wide rename grep stays clean.
+  const legacyName = `${['dah', 'lia-kost'].join('')}-backup-2026-12-01.json`;
+  const text = fixture('backup-v1-full.json');
+  const legacyFile = { name: legacyName, size: Buffer.byteLength(text), text: async () => text };
+  const plan = planImport({ text: await legacyFile.text(), size: legacyFile.size });
+  assert.equal(plan.ok, true);
+  await importSnapshot(plan.data);
+  assert.equal((await getAllRooms()).length, 2);
+  assert.equal((await getBill('K01_2026-11')).status, 'paid');
+});
+
 test('a backup from a newer version is refused instead of half-imported', () => {
   const future = fixtureData('backup-v1-full.json');
   future.version = BACKUP_VERSION + 1;

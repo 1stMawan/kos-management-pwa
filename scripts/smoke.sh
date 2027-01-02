@@ -19,9 +19,9 @@ fetch_has() { # fetch_has <label> <path> <fixed-string>
   fi
 }
 
-fetch_has "index.html serves the app shell"  /                    "Dahlia Kost"
+fetch_has "index.html serves the app shell"  /                    "Kosku"
 fetch_has "index.html loads js/app.js"       /                    "js/app.js"
-fetch_has "manifest served"                  /manifest.webmanifest "Dahlia Kost"
+fetch_has "manifest served"                  /manifest.webmanifest "Kosku"
 fetch_has "service worker served"            /sw.js               "CACHE"
 fetch_has "app.js exports setup wizard"      /js/app.js           "completeSetupWizard"
 fetch_has "db.js exports exportSnapshot"     /js/db.js            "exportSnapshot"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dahlia Kost gate: static bundle checks, served-bundle smoke, headless flow tests.
+# Kosku gate: static bundle checks, served-bundle smoke, headless flow tests.
 # First line is the machine-readable summary: "test.sh: N pass / M fail".
 # Exit 0 only when every check passes. No network, no browser, no machine-local paths.
 set -uo pipefail
@@ -10,7 +10,7 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 # Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
-FLOW_FLOOR=233
+FLOW_FLOOR=234
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
@@ -44,9 +44,9 @@ SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 sleep 0.4
 
-http_has "index.html serves the app shell" /index.html "Dahlia Kost"
+http_has "index.html serves the app shell" /index.html "Kosku"
 http_has "index.html loads js/app.js"      /index.html "js/app.js"
-http_has "manifest served"                 /manifest.webmanifest "Dahlia Kost"
+http_has "manifest served"                 /manifest.webmanifest "Kosku"
 http_has "app.js exports setup wizard"     /js/app.js "completeSetupWizard"
 http_has "room-model.js exports vacancy"   /js/room-model.js "isRoomVacant"
 http_has "render.js renders vacant cards"  /js/render.js "vacantCard"
