@@ -30,6 +30,7 @@ import {
   undoMarkPaid,
   undoMarkPaidBill,
   backfillBills,
+  deleteUnpaidBill,
   buildWaReminder,
   openAttachProofSheet,
   saveAttachedProof,
@@ -269,6 +270,21 @@ async function handleClick(event) {
     const result = await undoMarkPaidBill(el.dataset.id);
     await render();
     showToast(result.ok ? result.message : result.error || 'Gagal membatalkan status lunas');
+    return;
+  }
+  if (action === 'delete-bill' && el.dataset.id) {
+    if (!window.confirm('Hapus tagihan ini? Tindakan ini tidak bisa dibatalkan.')) return;
+    const wrapped = await guardWrite(() => deleteUnpaidBill(el.dataset.id));
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    const result = wrapped.value;
+    await render();
+    showToast(
+      result.ok ? result.message : result.error || 'Gagal menghapus tagihan',
+      result.ok ? 2500 : 4000,
+    );
     return;
   }
   if (action === 'open-backfill' && code) {

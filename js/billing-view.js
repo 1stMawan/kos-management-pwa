@@ -35,9 +35,10 @@ export function sortBillsNewestFirst(bills = []) {
 }
 
 /**
- * Row model for the "Tagihan" list. `canMarkPaid` and `canUndo` are false for the current
- * period's bill: that bill is driven by the current-bill card above the list, so the list
- * must not offer duplicate actions for it.
+ * Row model for the "Tagihan" list. `canMarkPaid`, `canUndo` and `canDelete` are false for
+ * the current period's bill: that bill is driven by the current-bill card above the list,
+ * so the list must not offer duplicate actions for it. Only past unpaid bills can be
+ * deleted; paid bills must be un-paid first.
  */
 export function tagihanRow(bill, currentPeriod) {
   const isPaid = bill.status === 'paid';
@@ -55,6 +56,7 @@ export function tagihanRow(bill, currentPeriod) {
     canMarkPaid: !isPaid && !isCurrent,
     canUndo: isPaid && !isCurrent,
     canView: isPaid,
+    canDelete: !isPaid && !isCurrent,
   };
 }
 
