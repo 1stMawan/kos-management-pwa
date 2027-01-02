@@ -3,3 +3,9 @@ design-ref/
 tmp-download/
 node_modules/
 .worktrees/
+
+# Android build output (scripts/build-apk.sh)
+dist/
+android/build/
+android/.gradle/
+android/local.properties

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the PWA theme_color / background_color (#0C1511). -->
+    <color name="app_background">#0C1511</color>
+</resources>

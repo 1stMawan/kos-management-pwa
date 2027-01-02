@@ -57,6 +57,19 @@ The repo root (`index.html`, `manifest.webmanifest`, `sw.js`, `icons/`, `js/`) a
 2. Share → **Add to Home Screen**
 3. Open from the home screen icon
 
+### Android APK
+
+An installable Android build of Kosku lives in `android/` — a WebView shell that
+bundles the same PWA assets offline inside the APK (`com.kosku.app`, label `Kosku`).
+
+```bash
+bash scripts/build-apk.sh   # -> dist/kosku-1.0.0.apk (debug-signed)
+```
+
+See [docs/android-apk.md](docs/android-apk.md) for the build/signing rules, the
+version bump rule and the storage caveat (the APK keeps its own IndexedDB; move data
+with Settings → Ekspor Backup / Impor Backup).
+
 ### Backup
 
 Settings (tune icon) → **Ekspor Backup** → save JSON to Files/iCloud.
