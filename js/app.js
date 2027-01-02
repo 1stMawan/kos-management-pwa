@@ -646,7 +646,7 @@ async function handleClick(event) {
       // iOS/standalone PWA: prefer the share sheet so the backup lands in Files/iCloud.
       if (navigator.canShare?.({ files: [file] })) {
         try {
-          await navigator.share({ files: [file], title: 'Dahlia Kost backup' });
+          await navigator.share({ files: [file], title: 'Kosku backup' });
           // Store lastExportAt, re-render so Settings shows the fresh backup state, then toast.
           await finishExport({
             size,

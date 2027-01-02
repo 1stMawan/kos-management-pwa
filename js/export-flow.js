@@ -28,14 +28,14 @@ export function compactSnapshot(snapshot) {
 }
 
 /**
- * Backup file name: `dahlia-kost-backup-YYYY-MM-DD.json` for the compact default,
+ * Backup file name: `kosku-backup-YYYY-MM-DD.json` for the compact default,
  * with a `-lengkap` suffix for the full export so the mode is obvious.
  */
 export function backupFileName(mode = 'compact', date = new Date()) {
   const when = date instanceof Date ? date : new Date(date);
   const day = when.toISOString().slice(0, 10);
   const suffix = mode === 'full' ? '-lengkap' : '';
-  return `dahlia-kost-backup-${day}${suffix}.json`;
+  return `kosku-backup-${day}${suffix}.json`;
 }
 
 /**
