@@ -20,6 +20,7 @@ export const IMPORT_ERROR_TITLES = {
   BILL_ORPHAN: 'Ada tagihan tanpa kamar di backup',
   EXPENSE_INVALID: 'Data pengeluaran di backup rusak',
   EXPENSE_DUPLICATE: 'Ada pengeluaran ganda di backup',
+  SETTINGS_INVALID: 'Pengaturan umum di backup rusak',
 };
 
 /** Human-readable Indonesian byte size: "512 B", "12,5 KB", "2,4 MB". */

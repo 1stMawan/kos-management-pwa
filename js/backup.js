@@ -4,7 +4,8 @@
  *
  * Error codes are a closed set: NOT_JSON, NOT_OBJECT, MISSING_ARRAYS,
  * UNSUPPORTED_VERSION, ROOM_INVALID, ROOM_DUPLICATE, BILL_INVALID,
- * BILL_DUPLICATE, BILL_ORPHAN, EXPENSE_INVALID, EXPENSE_DUPLICATE.
+ * BILL_DUPLICATE, BILL_ORPHAN, EXPENSE_INVALID, EXPENSE_DUPLICATE,
+ * SETTINGS_INVALID.
  * Every message is user-facing Indonesian; summary is always present.
  */
 
@@ -306,6 +307,49 @@ export function validateSnapshot(data) {
         }
         errors.push(...validateExpenseFields(expense, index));
       });
+    }
+  }
+
+  // `settings` is optional too: backups exported before general settings existed must
+  // keep validating. When present it must be a plain object with an optional kosName
+  // (text, max 40 chars after trim) and an optional kosLogo (image data URL or empty).
+  const hasSettings =
+    Object.prototype.hasOwnProperty.call(data, 'settings') && data.settings !== undefined;
+  if (hasSettings) {
+    if (!isPlainObject(data.settings)) {
+      errors.push(
+        makeError('SETTINGS_INVALID', 'Pengaturan umum (settings) harus berupa objek.'),
+      );
+    } else {
+      const settings = data.settings;
+      const hasSetting = (key) =>
+        Object.prototype.hasOwnProperty.call(settings, key) && settings[key] !== undefined;
+      if (hasSetting('kosName')) {
+        const name = settings.kosName;
+        if (typeof name !== 'string' || name.trim().length > 40) {
+          errors.push(
+            makeError(
+              'SETTINGS_INVALID',
+              'Pengaturan umum tidak valid: nama kos (kosName) harus berupa teks maksimal 40 karakter.',
+            ),
+          );
+        }
+      }
+      if (hasSetting('kosLogo')) {
+        const logo = settings.kosLogo;
+        const logoOk =
+          logo === null ||
+          logo === '' ||
+          (typeof logo === 'string' && logo.startsWith('data:image/') && logo.length > 5);
+        if (!logoOk) {
+          errors.push(
+            makeError(
+              'SETTINGS_INVALID',
+              'Pengaturan umum tidak valid: logo (kosLogo) harus berupa data URL gambar atau kosong.',
+            ),
+          );
+        }
+      }
     }
   }
 

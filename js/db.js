@@ -3,6 +3,11 @@ const DB_VERSION = 2;
 
 let dbPromise;
 
+/** A non-null, non-array object — the shape `importSnapshot` accepts for `settings`. */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
@@ -183,11 +188,13 @@ export async function exportSnapshot() {
   // All reads must happen inside ONE transaction: awaiting another helper (which opens
   // its own tx) would auto-commit this one and throw InvalidStateError on later use.
   const t = await tx(['rooms', 'bills', 'meta', 'expenses']);
-  const [rooms, bills, seeded, expenses] = await Promise.all([
+  const [rooms, bills, seeded, expenses, kosName, kosLogo] = await Promise.all([
     requestToPromise(t.objectStore('rooms').getAll()),
     requestToPromise(t.objectStore('bills').getAll()),
     requestToPromise(t.objectStore('meta').get('seeded')),
     requestToPromise(t.objectStore('expenses').getAll()),
+    requestToPromise(t.objectStore('meta').get('kosName')),
+    requestToPromise(t.objectStore('meta').get('kosLogo')),
   ]);
   return {
     version: 1,
@@ -196,6 +203,10 @@ export async function exportSnapshot() {
     rooms: rooms.sort((a, b) => a.code.localeCompare(b.code)),
     bills,
     expenses: expenses.sort(compareExpenses),
+    settings: {
+      kosName: typeof kosName?.value === 'string' ? kosName.value.trim() : '',
+      kosLogo: typeof kosLogo?.value === 'string' && kosLogo.value !== '' ? kosLogo.value : null,
+    },
   };
 }
 
@@ -226,6 +237,10 @@ export async function importSnapshot(data, { replace = true } = {}) {
     await requestToPromise(t.objectStore('bills').clear());
     // The device mirrors the file: an old backup without `expenses` means no expenses.
     await requestToPromise(t.objectStore('expenses').clear());
+    // Same mirror rule for general settings: an old backup without `settings` resets
+    // kosName / kosLogo to their defaults (a deleted key reads as absent -> default).
+    await requestToPromise(t.objectStore('meta').delete('kosName'));
+    await requestToPromise(t.objectStore('meta').delete('kosLogo'));
   }
   for (const room of data.rooms) {
     await requestToPromise(t.objectStore('rooms').put(room));
@@ -237,6 +252,21 @@ export async function importSnapshot(data, { replace = true } = {}) {
     for (const expense of data.expenses) {
       await requestToPromise(t.objectStore('expenses').put(expense));
     }
+  }
+  if (isPlainObject(data.settings)) {
+    const { kosName, kosLogo } = data.settings;
+    await requestToPromise(
+      t.objectStore('meta').put({
+        key: 'kosName',
+        value: typeof kosName === 'string' ? kosName.trim() : '',
+      }),
+    );
+    await requestToPromise(
+      t.objectStore('meta').put({
+        key: 'kosLogo',
+        value: typeof kosLogo === 'string' && kosLogo !== '' ? kosLogo : null,
+      }),
+    );
   }
   await requestToPromise(
     t.objectStore('meta').put({ key: 'setupComplete', value: true }),

@@ -56,6 +56,13 @@ prefer `bill.tenantName`, fall back to the room's `tenantName`, then `roomDispla
 | `billingPeriod` | string `YYYY-MM` | last period the billing pass ran for |
 | `seeded` | boolean | read by `ensureSeeded()` (early return, never lays the 10 default rooms over imported data) and by `exportSnapshot()`; set `true` by `importSnapshot()` |
 | `lastExportAt` | string (ISO) | set on every successful backup export (compact or full); read by the Settings/dashboard backup health line — absent on older devices, treated as "Belum pernah" |
+| `kosName` | string | trimmed **nama kos** from the Pengaturan umum screen; `''` (or absent) means the header shows the default `Kosku`; written by `saveKosName()` / `importSnapshot()`, read by `exportSnapshot()` as `settings.kosName` |
+| `kosLogo` | string \| null | **logo** image data URL (`data:image/…`, at most `LOGO_MAX_CHARS = 1_500_000` chars, prepared ≤ 512×512) or `null` when no logo is set; written by `saveKosLogo()` / `clearKosLogo()` / `importSnapshot()`, read by `exportSnapshot()` as `settings.kosLogo` |
+
+**Jumlah kamar is not a meta key.** The room count is materialized by the `rooms` store:
+it is always `(await getAllRooms()).length` (`readGeneralSettings().roomCount`), so it can
+never disagree with the rooms data. Changing it (`saveRoomCount()`) only adds or deletes
+`rooms` records — see "General settings (nama kos, jumlah kamar, logo)" below.
 
 ### `expenses` — keyPath `id` (added in DB version 2)
 
@@ -96,15 +103,21 @@ Only bills describe money coming in; a month shows two numbers — **Masuk** (su
    current-period mark-paid sheet (`openMarkPaidSheet` via `getOrCreateCurrentBill`)
    creates and persists the current period's unpaid bill when it was missing (nothing for
    a vacant room); the bill-id path never creates a bill.
-5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills, expenses}` —
-   rooms sorted by `code`, `expenses` sorted `date` asc then `id` asc, `seeded` read from
-   `meta`, all reads inside one transaction. Snapshot `version` stays 1.
+5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills, expenses, settings}`
+   — rooms sorted by `code`, `expenses` sorted `date` asc then `id` asc, `seeded` read from
+   `meta`, `settings` = `{kosName, kosLogo}` read from `meta.kosName` / `meta.kosLogo` in the
+   same transaction (`kosName` trimmed string, `''` when absent; `kosLogo` string or `null`),
+   all reads inside one transaction. Snapshot `version` stays 1.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
    `Invalid backup format` otherwise, leaving existing data untouched on failure. In the
    same transaction it writes `rooms` / `bills`, writes `data.expenses` when it is an array
    (with `replace: true` the `expenses` store is cleared first, even when the file has no
-   `expenses` key — the device mirrors the file) and sets the `meta` keys
-   `setupComplete=true`, `demoData=false`, `seeded=true`.
+   `expenses` key — the device mirrors the file), writes the `meta` keys
+   `setupComplete=true`, `demoData=false`, `seeded=true`, and handles general settings the
+   same mirror way: with `replace: true` the `meta` keys `kosName` and `kosLogo` are deleted
+   first, then — when `data.settings` is a plain object — `meta.kosName` = trimmed string
+   (`''` default) and `meta.kosLogo` = data-URL string or `null` are put. A backup without
+   `settings` therefore leaves the keys deleted and the app falls back to the defaults.
 7. `normalizeRoomOnSave` trims fields and empties tenant fields when vacated. It validates
    `rent` (finite, >= 0) and `dueDay` (integer 1–31) and throws an Indonesian error instead
    of clamping; `js/app.js handleSubmit` catches, shows the toast and does not save the
@@ -199,7 +212,7 @@ The owner's billing rules (2026-12-31):
 `validateSnapshot` and `parseBackupText` return `{ok, errors, summary}` with a closed set of
 error codes (`NOT_JSON`, `NOT_OBJECT`, `MISSING_ARRAYS`, `UNSUPPORTED_VERSION`,
 `ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`,
-`EXPENSE_INVALID`, `EXPENSE_DUPLICATE`), every message in Indonesian.
+`EXPENSE_INVALID`, `EXPENSE_DUPLICATE`, `SETTINGS_INVALID`), every message in Indonesian.
 
 `validateSnapshot` field-checks each bill when the field is present; all failures use code
 `BILL_INVALID`:
@@ -223,6 +236,16 @@ absent). `js/import-flow.js` maps the two codes in `IMPORT_ERROR_TITLES`
 (`'Data pengeluaran di backup rusak'`, `'Ada pengeluaran ganda di backup'`) and
 `importSuccessMessage(summary)` appends `, N pengeluaran` only when `expenseCount > 0`.
 
+`settings` is **optional** too (older backups without the key stay valid and import with
+the settings reset to their defaults). When the key is present it must be a plain object —
+otherwise `SETTINGS_INVALID` `'Pengaturan umum (settings) harus berupa objek.'`. Inside it,
+each field is checked only when present: `kosName` must be a string whose trimmed length is
+≤ 40 (`SETTINGS_INVALID` `'Pengaturan umum tidak valid: nama kos (kosName) harus berupa teks maksimal 40 karakter.'`);
+`kosLogo` must be `null`, `''`, or a `data:image/` string longer than 5 chars
+(`SETTINGS_INVALID` `'Pengaturan umum tidak valid: logo (kosLogo) harus berupa data URL gambar atau kosong.'`).
+`js/import-flow.js` maps the code in `IMPORT_ERROR_TITLES` as
+`'Pengaturan umum di backup rusak'`. The summary keys are unchanged by the settings checks.
+
 Compact v1 backups with `proofImage` absent (and `proofThumb` kept) remain valid;
 `BACKUP_VERSION` stays 1. `MAX_BACKUP_BYTES` is 25 MiB, enforced by `checkBackupSize` /
 `planImport` in `js/import-flow.js` before the text is parsed.
@@ -237,21 +260,22 @@ Compact v1 backups with `proofImage` absent (and `proofThumb` kept) remain valid
 | `js/app.js` | (DOM entry point — no exports; routing, click/submit handlers, render loop) |
 | `js/arrears.js` | `buildArrears`, `arrearsLine` |
 | `js/backfill.js` | `MAX_BACKFILL_MONTHS`, `planBackfill`, `applyBackfill` |
-| `js/backup.js` | `BACKUP_VERSION` (`1`), `MAX_BACKUP_BYTES`, `validateSnapshot`, `parseBackupText` |
+| `js/backup.js` | `BACKUP_VERSION` (`1`), `MAX_BACKUP_BYTES`, `validateSnapshot`, `parseBackupText` — also validates the optional `settings` object (`SETTINGS_INVALID`); an absent `settings` key is valid |
 | `js/bill-sync.js` | `syncBillAfterRoomSave` |
 | `js/billing-view.js` | `periodLabel`, `sortBillsNewestFirst`, `tagihanRow`, `tagihanRows`, `backfillMonthOptions`, `backfillDefaults`, `backfillPreview`, `backfillOffer`, `backfillToastMessage`, `vacateConfirmMessage`, `markPaidPeriodLabel` |
 | `js/db.js` | `runTransaction`, `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `deleteBill`, `getBillsForPeriod`, `getAllBills`, `getBillsForRoom`, `getExpensesForPeriod`, `getAllExpenses`, `putExpense`, `deleteExpense`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
 | `js/expenses.js` | `INVALID_AMOUNT_ERROR`, `INVALID_DATE_ERROR`, `FUTURE_DATE_ERROR`, `INVALID_PERIOD_ERROR`, `validateExpenseInput`, `createExpense`, `buildMonthSummary` |
-| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine`, `finishExport` |
-| `js/import-flow.js` | `FILE_TOO_LARGE`, `IMPORT_ERROR_TITLES`, `formatBytes`, `checkBackupSize`, `planImport`, `importSuccessMessage`, `exportToastMessage`, `exportedAtLabel` |
-| `js/media.js` | `validateProofDataUrl`, `prepareProofImages` — empty/non-image canvas output (`''`, `data:,`) throws an Indonesian error; the caller shows the toast |
+| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine`, `finishExport` — `compactSnapshot` strips only `proofImage`, so `settings` travels in both export modes |
+| `js/general-settings.js` | `DEFAULT_KOS_NAME`, `KOS_NAME_MAX_LENGTH`, `MIN_ROOMS`, `MAX_ROOMS`, `META_KOS_NAME`, `META_KOS_LOGO`, `LOGO_MAX_CHARS`, `displayKosName`, `validateKosName`, `validateRoomCount`, `validateKosLogo`, `readGeneralSettings`, `saveKosName`, `saveRoomCount`, `saveKosLogo`, `clearKosLogo` |
+| `js/import-flow.js` | `FILE_TOO_LARGE`, `IMPORT_ERROR_TITLES` (includes `SETTINGS_INVALID`), `formatBytes`, `checkBackupSize`, `planImport`, `importSuccessMessage`, `exportToastMessage`, `exportedAtLabel` |
+| `js/media.js` | `validateProofDataUrl`, `prepareProofImages` — empty/non-image canvas output (`''`, `data:,`) throws an Indonesian error; the caller shows the toast. `prepareLogoImage(file)` (logo picker, see "General settings"): ≤ 512×512, PNG for PNG/WebP/GIF sources, JPEG 0.85 otherwise, errors `'Logo harus berupa gambar (JPG/PNG)'`, `'Ukuran logo maksimal 5 MB'`, `'Gagal memproses logo — hasil gambar kosong, coba gambar lain'` |
 | `js/reminders.js` | `REMINDER_WINDOW_DAYS`, `buildTodayReminders` |
 | `js/render-setup.js` | `renderSetup` |
-| `js/render.js` | `renderDashboard`, `renderHistory`, `todayLocalDate`, `renderExpenses`, `renderDetail`, `renderEdit`, `renderKelola`, `renderOverlay` |
+| `js/render.js` | `renderDashboard`, `renderHistory`, `todayLocalDate`, `renderExpenses`, `renderDetail`, `renderEdit`, `renderKelola`, `renderOverlay` — `renderKelola` opens with the `Pengaturan umum` section (see "General settings") |
 | `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
 | `js/room-save.js` | `saveRoomEdit` |
 | `js/seed.js` | `ensureSeeded`, `completeSetupWizard`, `ensureBillsForCurrentPeriod` |
-| `js/shell.js` | `shellHeader` |
+| `js/shell.js` | `shellHeader({ tab, subtitle, kosName, logo })` — shows the kos name (fallback `Kosku`) and, when set, the logo in a 32×32 box (`w-8 h-8` + `object-cover`) |
 | `js/storage-info.js` | `PERSIST_GRANTED_TEXT`, `PERSIST_DENIED_TEXT`, `formatStorageBytes`, `requestPersistentStorage`, `readStorageInfo`, `storageUsageLabel`, `storagePersistLabel` |
 | `js/sw-status.js` | `STATUS_CACHE`, `STATUS_KEY`, `readShellStatus`, `shellStatusLabel` |
 | `js/update-flow.js` | `UPDATE_AVAILABLE_TEXT`, `UPDATE_RELOAD_LABEL`, `createUpdateFlow` |
@@ -269,6 +293,8 @@ Settings offers two export buttons (no schema change):
   `proofThumb` as fallback).
 - **Ekspor lengkap**: the untouched snapshot including `proofImage`. File name
   `kosku-backup-YYYY-MM-DD-lengkap.json`.
+
+Both modes carry `settings` (`kosName`, `kosLogo`) — compact strips only `proofImage`.
 
 On a successful export (share sheet resolved or download triggered) the app stores
 `meta.lastExportAt` (ISO string, best effort — a failed meta write never fails the export),
@@ -393,7 +419,86 @@ The month view shows two numbers only — **Masuk** (paid bills of the period) a
   `amount` / `date` / `note` fields, `confirm-expense`, `close-expense-form`; per-row
   `data-action="delete-expense" data-id="..."`; empty month `Belum ada pengeluaran bulan ini`).
 
-## Test inventory (233 flow tests across 29 test files — `FLOW_FLOOR=233`)
+## General settings (nama kos, jumlah kamar, logo)
+
+Owner statement 2027-01-02: the product name stays generic **Kosku** (`document.title`,
+manifest, icon, setup heading); inside the app the owner sets her own **nama kos**,
+**jumlah kamar** and **logo**. The data core is `js/general-settings.js` (frozen API — the
+`Pengaturan umum` UI card consumes exactly this). No schema change and no `DB_VERSION` bump.
+
+### Storage and defaults
+
+- `meta.kosName` — trimmed string; `''` or absent means the UI shows the default `Kosku`
+  (`displayKosName()`).
+- `meta.kosLogo` — image data URL or `null` when no logo is set.
+- **Jumlah kamar** — no meta key: the count is `(await getAllRooms()).length`
+  (`readGeneralSettings().roomCount`), so it can never disagree with the `rooms` store.
+- Per device (IndexedDB); carried by backups as `snapshot.settings = { kosName, kosLogo }`
+  in **both** export modes (`compactSnapshot` only strips `proofImage`). The rooms travel as
+  `rooms`, so the room count is restored with them.
+- Old backups without `settings` stay valid; importing one (`replace: true`) deletes
+  `meta.kosName` / `meta.kosLogo`, so the settings reset to their defaults (mirror the file,
+  like `expenses`). A present but malformed `settings` is refused with `SETTINGS_INVALID`
+  (see "Backup validation").
+
+### API (`js/general-settings.js`)
+
+| export | contract |
+|---|---|
+| `DEFAULT_KOS_NAME` | `'Kosku'` |
+| `KOS_NAME_MAX_LENGTH` | `40` |
+| `MIN_ROOMS`, `MAX_ROOMS` | `1`, `99` |
+| `META_KOS_NAME`, `META_KOS_LOGO` | `'kosName'`, `'kosLogo'` |
+| `LOGO_MAX_CHARS` | `1_500_000` (data-URL characters) |
+| `displayKosName(stored)` | pure: trimmed non-empty string, else `'Kosku'` (tolerates null/undefined/non-string/whitespace) |
+| `validateKosName(raw)` | `{ ok: true, value }` (trimmed, `''` allowed; non-strings coerced via `String(raw ?? '')`) or `{ ok: false, error: 'Nama kos maksimal 40 karakter' }` |
+| `validateRoomCount(raw)` | `{ ok: true, value }` (integer 1–99, from a number or a numeric string trimmed) or `{ ok: false, error: 'Jumlah kamar harus angka bulat 1–99' }` — rejects decimals, empty, non-numeric, `< 1`, `> 99` |
+| `validateKosLogo(value)` | `{ ok: true, value }` for a string starting `data:image/` and longer than `data:,`; over `LOGO_MAX_CHARS` → `'Logo terlalu besar — coba gambar lain'`; anything else → `'Logo tidak valid — pilih gambar JPG/PNG'` |
+| `readGeneralSettings()` | `{ kosName, kosLogo, roomCount }` — `kosName` trimmed stored string (`''` when absent), `kosLogo` data-URL string or `null`, `roomCount` = `(await getAllRooms()).length`. Never throws on missing keys |
+| `saveKosName(raw)` | writes `meta.kosName` = trimmed value (even `''`). Success `{ ok: true, kosName, message, error: null }` with message `'Nama kos disimpan'`, or `'Nama kos disimpan — tampil sebagai Kosku'` when the trimmed value is `''`. Invalid → `{ ok: false, kosName: null, message: null, error }`, no write |
+| `saveRoomCount(raw)` | see below |
+| `saveKosLogo(dataUrl)` | validates with `validateKosLogo`, writes `meta.kosLogo`; success `{ ok: true, kosLogo, message: 'Logo disimpan', error: null }`; invalid → `{ ok: false, kosLogo: null, message: null, error }`, no write |
+| `clearKosLogo()` | writes `meta.kosLogo = null`; `{ ok: true, message: 'Logo dihapus', error: null }` |
+
+`saveRoomCount(raw)` runs in **one** `runTransaction(['rooms', 'bills'], 'readwrite', …)`, so
+a refusal or a failure leaves the data untouched. Returns
+`{ ok: true, roomCount, added, removed, message, error: null }` or
+`{ ok: false, roomCount: null, added: [], removed: [], message: null, error }` (invalid `raw`
+→ `'Jumlah kamar harus angka bulat 1–99'`, no transaction).
+
+- **Increase** (target > current): iterate `n = 1..target`, skip codes already present, add
+  each missing `Knn` (`String(n).padStart(2, '0')`) via `createEmptyRoom(code, n)` in ascending
+  order until the room count reaches the target. `added` = added codes ascending,
+  `removed = []`. New rooms are vacant and **no bills are created**.
+  Message: `Jumlah kamar disimpan: <target> kamar (<added.length> kamar ditambahkan)`.
+- **Decrease** (target < current): candidates are the highest-coded rooms — the current rooms
+  sorted by `code` ascending (`localeCompare`), last `current - target`. A candidate blocks
+  when `!isRoomVacant(room)` (reason `terisi`) or the `bills` store has any bill with
+  `roomCode === candidate.code` via the `by_room` index — paid or unpaid (reason
+  `punya riwayat tagihan`). If **any** candidate blocks, nothing is written and the error is
+  `Tidak bisa mengurangi jumlah kamar: ` + blockers joined `', '`, each
+  `${code} (${reasons.join(', ')})` (e.g.
+  `Tidak bisa mengurangi jumlah kamar: K09 (terisi, punya riwayat tagihan), K10 (terisi)`).
+  When clean, the candidate room records are deleted (no bill deletions — they have none),
+  `removed` ascending. Message:
+  `Jumlah kamar disimpan: <target> kamar (<removed.length> kamar dihapus)`.
+- **Unchanged** (target === current): no writes; message `Jumlah kamar disimpan: <target> kamar`.
+
+### Frozen UI contract (follow-up UI card)
+
+- `renderKelola` gets a first section titled `Pengaturan umum` with `#kos-name-form`
+  (`input[name=kosName]`, maxlength 40, button `Simpan nama kos`), `#room-count-form`
+  (`input[name=roomCount]`, 1–99, button `Simpan jumlah kamar`), a logo picker
+  (`data-action="logo-file"`, `accept="image/*"`, label `Pilih logo`), a logo preview 48×48
+  (`w-12 h-12` + `object-cover`) and `Hapus logo` (`data-action="clear-logo"`).
+- `shellHeader({ tab, subtitle, kosName, logo })` shows the kos name (fallback `Kosku`) and,
+  when set, the logo in a 32×32 fixed box (`w-8 h-8` + `object-cover`).
+- `prepareLogoImage(file)` in `js/media.js`: ≤ 512×512, PNG for PNG/WebP/GIF sources, JPEG
+  0.85 otherwise; errors `'Logo harus berupa gambar (JPG/PNG)'`, `'Ukuran logo maksimal 5 MB'`,
+  `'Gagal memproses logo — hasil gambar kosong, coba gambar lain'`.
+- `document.title`, manifest, icon and setup heading stay Kosku.
+
+## Test inventory (256 flow tests across 30 test files — `FLOW_FLOOR=256`)
 
 `tests/flow.test.mjs` covers the end-to-end core flows:
 
@@ -402,7 +507,7 @@ vacant room has no current bill and mark-paid refuses it → mark paid stores me
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
-The full suite on `master`: 233 flow tests across 29 test files (`FLOW_FLOOR=233` in `test.sh`).
+The full suite on `master`: 256 flow tests across 30 test files (`FLOW_FLOOR=256` in `test.sh`).
 
 | test file | tests | coverage |
 |---|---|---|
@@ -435,6 +540,7 @@ The full suite on `master`: 233 flow tests across 29 test files (`FLOW_FLOOR=233
 | `tests/storage-info.test.mjs` | 4 | storage labels, persistent-storage request, usage/persist text |
 | `tests/update-flow.test.mjs` | 4 | SW update banner flow (hadController, reload, dismiss, status) |
 | `tests/write-guard.test.mjs` | 5 | quota detection, messages, `guardWrite` keeps state on failure, retry, `userMessage` passthrough |
+| `tests/general-settings.test.mjs` | 22 | general settings data core: frozen constants, `displayKosName`/`validateKosName`/`validateRoomCount`/`validateKosLogo`, `saveKosName` trim + messages + no write on invalid, `saveRoomCount` 10→12 (empty rooms, no bills) / fills the lowest missing code / 10→8 removes K09+K10 / refuses occupied, bill history (paid or unpaid) and both reasons naming each room, atomic refusal when only one candidate blocks, unchanged target, invalid input, `saveKosLogo`/`clearKosLogo`, `readGeneralSettings` defaults + after saves, `exportSnapshot().settings`, full + compact round trip, old backup without `settings` resets the settings, `validateSnapshot` `SETTINGS_INVALID` cases + old backup valid + summary keys unchanged, `IMPORT_ERROR_TITLES.SETTINGS_INVALID` + `planImport` |
 
 ## Known gap — closed
 
