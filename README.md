@@ -11,6 +11,10 @@ Offline-first boarding house billing PWA (10 rooms). Data is stored in **Indexed
 - **Mark paid sheet** — method (BCA/BRI/Mandiri/QRIS/Tunai), optional reference, optional transfer-proof photo (compressed JPEG stored in IndexedDB).
 - **Attach proof later** — paid bill without (or with) a photo can add or replace the proof from the detail screen.
 - **History** — per-month list of paid bills with proof viewer.
+- **Tunggakan** — dashboard section listing unpaid bills from earlier months, including a vacated room's stored debt; tap a row to open the room.
+- **Payment date** — the mark-paid and edit-proof sheets take an optional *Tanggal bayar* so a late-recorded payment keeps its real date; leave empty for today.
+- **Delete a past unpaid bill** — a mistaken bill (wrong backfill range) can be removed from the room's Tagihan list; paid bills and the current month's bill are protected.
+- **Pengeluaran (expenses)** — record expenses (amount, date, note) on the `Pengeluaran` screen; the dashboard shows two numbers for the month — **Masuk** (paid bills) and **Keluar** (expenses). No bookkeeping/balance.
 - **Backup** — settings → export/import JSON; “Reset ke 10 kamar kosong” wipes local data to start fresh.
 
 ## Local preview

@@ -10,7 +10,7 @@ cd "$ROOT"
 PASS=0
 FAIL=0
 # Flow-test floor: bump when you add tests. A merge that lowers it fails the gate.
-FLOW_FLOOR=160
+FLOW_FLOOR=233
 ok()  { PASS=$((PASS + 1)); echo "ok   - $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL - $1"; }
 check() { # check <name> <command...>
@@ -65,6 +65,12 @@ http_has "index.html loads prebuilt css"   /index.html "css/app.css"
 http_has "sw.js precaches the shell css"   /sw.js "css/app.css"
 check "index.html has no third-party render deps" bash -c '! grep -qE "https://(cdn\.tailwindcss\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)" index.html'
 check "self-hosted icon font present" test -f fonts/material-symbols-outlined.woff2
+
+# Doc drift guard: docs/contract.md must name every js module and every flow test file.
+undoc_modules="$(for f in js/*.js; do grep -qF -- "$f" docs/contract.md || printf '%s ' "$f"; done)"
+if [ -z "$undoc_modules" ]; then ok "every js module is documented in docs/contract.md"; else bad "js modules missing from docs/contract.md: $undoc_modules"; fi
+undoc_tests="$(for f in tests/*.test.mjs; do grep -qF -- "$f" docs/contract.md || printf '%s ' "$f"; done)"
+if [ -z "$undoc_tests" ]; then ok "every flow test file is documented in docs/contract.md"; else bad "flow test files missing from docs/contract.md: $undoc_tests"; fi
 
 # Every same-origin entry of sw.js PRECACHE must exist: a missing file fails the install.
 missing="$(awk '/const PRECACHE = \[/{f=1;next} f&&/^\];/{f=0} f' sw.js | grep -oE "'[^']+'" | tr -d "'" | while read -r entry; do

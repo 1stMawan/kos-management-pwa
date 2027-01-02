@@ -5,7 +5,11 @@ Everything in the UI reads and writes through the functions in `js/db.js`,
 file in the same PR, bump `DB_VERSION` in `js/db.js` if an existing device needs a
 migration, and never break an older export file.
 
-## Stores (DB `kosku-emerald`, version 1)
+## Stores (DB `kosku-emerald`, version 2)
+
+`DB_VERSION` 1 → 2 in `js/db.js` only adds the `expenses` store (+ its `by_period` index) in
+`onupgradeneeded`; existing v1 rooms/bills/meta are untouched (pinned by a real v1→v2 upgrade
+test in `tests/expenses.test.mjs`).
 
 ### `rooms` — keyPath `code`
 
@@ -53,6 +57,21 @@ prefer `bill.tenantName`, fall back to the room's `tenantName`, then `roomDispla
 | `seeded` | boolean | read by `ensureSeeded()` (early return, never lays the 10 default rooms over imported data) and by `exportSnapshot()`; set `true` by `importSnapshot()` |
 | `lastExportAt` | string (ISO) | set on every successful backup export (compact or full); read by the Settings/dashboard backup health line — absent on older devices, treated as "Belum pernah" |
 
+### `expenses` — keyPath `id` (added in DB version 2)
+
+| field | type | notes |
+|---|---|---|
+| `id` | string | `exp_<epochMs>_<rand4>` by default (injectable in tests) |
+| `period` | string | `YYYY-MM` (index `by_period`), taken from `date` in local time |
+| `date` | string | ISO timestamp of the expense date (`YYYY-MM-DD` → local noon; no future date) |
+| `amount` | number | rupiah, finite and > 0 |
+| `note` | string | trimmed, `''` when empty — no categories, no balance ledger |
+| `createdAt` | string | ISO timestamp when the record was saved |
+
+Only bills describe money coming in; a month shows two numbers — **Masuk** (sum of
+`status: 'paid'` bills of that period) and **Keluar** (sum of that period's `expenses`) — via
+`buildMonthSummary()`. No net/balance is stored or shown.
+
 ## Invariants
 
 1. Bills exist only for rooms that are not vacant; a vacant room has **no** bill for the
@@ -77,12 +96,15 @@ prefer `bill.tenantName`, fall back to the room's `tenantName`, then `roomDispla
    current-period mark-paid sheet (`openMarkPaidSheet` via `getOrCreateCurrentBill`)
    creates and persists the current period's unpaid bill when it was missing (nothing for
    a vacant room); the bill-id path never creates a bill.
-5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills}` — rooms
-   sorted by `code`, `seeded` read from `meta`, all reads inside one transaction.
+5. `exportSnapshot()` returns `{version: 1, exportedAt, seeded, rooms, bills, expenses}` —
+   rooms sorted by `code`, `expenses` sorted `date` asc then `id` asc, `seeded` read from
+   `meta`, all reads inside one transaction. Snapshot `version` stays 1.
 6. `importSnapshot(data, {replace})` validates `rooms` and `bills` arrays and throws
    `Invalid backup format` otherwise, leaving existing data untouched on failure. In the
-   same transaction it writes `rooms` / `bills` and the `meta` keys `setupComplete=true`,
-   `demoData=false`, `seeded=true`.
+   same transaction it writes `rooms` / `bills`, writes `data.expenses` when it is an array
+   (with `replace: true` the `expenses` store is cleared first, even when the file has no
+   `expenses` key — the device mirrors the file) and sets the `meta` keys
+   `setupComplete=true`, `demoData=false`, `seeded=true`.
 7. `normalizeRoomOnSave` trims fields and empties tenant fields when vacated. It validates
    `rent` (finite, >= 0) and `dueDay` (integer 1–31) and throws an Indonesian error instead
    of clamping; `js/app.js handleSubmit` catches, shows the toast and does not save the
@@ -93,6 +115,9 @@ prefer `bill.tenantName`, fall back to the room's `tenantName`, then `roomDispla
    room/period, never rewrites the `amount` of an existing bill, skips periods that are
    already paid, writes everything in one transaction (no partial writes) and is
    idempotent — see "Advance payment (bayar lanjut)" below.
+10. Expenses never change bills and bills never change expenses: `addExpense` / `deleteExpense`
+    only touch the `expenses` store, and the month summary is always derived
+    (`buildMonthSummary`) — no balance is ever stored.
 
 ## Aturan tagihan
 
@@ -119,6 +144,20 @@ The owner's billing rules (2026-12-31):
    after the room is vacated — it is stored debt, and the bill-id path needs only the stored
    bill, not a non-vacant room. The bill-id functions never create a bill and never touch
    `amount`, `dueDate`, `period` or `tenantName`.
+   **Payment date (`paidAt`).** `completeMarkPaidBill(billIdStr, payload, state)` honours an
+   optional `payload.paidAt`: absent/empty → `now.toISOString()`; valid → stored as that ISO;
+   invalid → `{ok:false, bill, message:null, error}` with **no write** (same envelope).
+   `completeMarkPaid(code, payload, state)` validates `paidAt` **before** creating a bill and
+   throws an Error carrying `userMessage` (surfaced by `guardWrite` → toast, sheet stays
+   open). `saveAttachedProof(payload, state)` accepts optional `payload.paidAt` (invalid →
+   throws with `userMessage`, no write; absent → stored `paidAt` untouched) and still returns
+   the bare string `'Bukti transfer disimpan'`. `openAttachProofSheet` returns
+   `paidAt: bill.paidAt || ''`. Parsing lives in `parsePaidAtInput(value, now)` (`js/utils.js`):
+   `YYYY-MM-DD` → calendar-checked local noon; other parseable strings/Dates → ISO;
+   unparseable → `'Tanggal pembayaran tidak valid'`; later than local 23:59:59.999 of today →
+   `'Tanggal pembayaran tidak boleh di masa depan'` (constants `INVALID_PAID_AT_ERROR`,
+   `FUTURE_PAID_AT_ERROR`). `writeErrorMessage(err)` (`js/write-guard.js`) returns a non-empty
+   `err.userMessage` verbatim before the quota/generic mapping.
    **Stored-data note (current-period path):** opening the current-period mark-paid sheet
    (`openMarkPaidSheet`) calls `getOrCreateCurrentBill`, which **creates and persists
    (`putBill`) the period's unpaid bill** when the room is non-vacant and the bill is
@@ -143,6 +182,13 @@ The owner's billing rules (2026-12-31):
      months, `total` is the sum of the amounts of the created bills, `months` lists every
      month of the range, and `error` is `null` on success. Handler: `backfillBills` /
      `ACTION_HANDLERS['backfill-bills']` in `js/actions.js` (= `applyBackfill`).
+   - `delete-unpaid-bill` — `deleteUnpaidBill(billIdStr)` (also `deleteUnpaidBillAction(payload)`
+     and `ACTION_HANDLERS['delete-unpaid-bill']`; payload `{ billId }` or a bare string)
+     returns `{ ok, bill, message, error }`. Refusals with **no write**: missing →
+     `'Tagihan tidak ditemukan'`; paid → `'Tagihan sudah lunas — batalkan status lunas dulu'`;
+     current period → `'Tagihan bulan ini tidak bisa dihapus'`. A past-period `unpaid` bill
+     (even of a vacant room — stored debt) is removed with `deleteBill(id)`; success message
+     `Tagihan <Bulan YYYY> dihapus`. Paid bills and the current-period bill are never deleted.
    - `mark-paid` (and undo) — the bill id (`billId` in the sheet returned by
      `openMarkPaidSheet` / `openMarkPaidBill`) is the key the form submits back to
      `completeMarkPaidBill(billId, payload, state)`; the payload is
@@ -152,8 +198,8 @@ The owner's billing rules (2026-12-31):
 
 `validateSnapshot` and `parseBackupText` return `{ok, errors, summary}` with a closed set of
 error codes (`NOT_JSON`, `NOT_OBJECT`, `MISSING_ARRAYS`, `UNSUPPORTED_VERSION`,
-`ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`), every
-message in Indonesian.
+`ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`,
+`EXPENSE_INVALID`, `EXPENSE_DUPLICATE`), every message in Indonesian.
 
 `validateSnapshot` field-checks each bill when the field is present; all failures use code
 `BILL_INVALID`:
@@ -166,6 +212,17 @@ message in Indonesian.
 - `proofThumb` / `proofImage` are null, empty, or a `data:` URL
 - `tenantName` is a string
 
+`expenses` is **optional** in a snapshot (older files without the key stay valid). When the
+key is present it must be an array — otherwise `EXPENSE_INVALID`
+(`'Daftar pengeluaran (expenses) harus berupa array.'`); each entry must be a plain object with
+a non-empty string `id` (`EXPENSE_INVALID`, `Data pengeluaran ke-N tidak valid: id wajib diisi.`),
+a unique id (`EXPENSE_DUPLICATE`, `ID pengeluaran "<id>" muncul lebih dari sekali di backup.`),
+and — when present — `period` matching `YYYY-MM`, a parseable `date`, a finite `amount` >= 0
+and a string `note` (violations → `EXPENSE_INVALID`). `summary` gains `expenseCount` (0 when
+absent). `js/import-flow.js` maps the two codes in `IMPORT_ERROR_TITLES`
+(`'Data pengeluaran di backup rusak'`, `'Ada pengeluaran ganda di backup'`) and
+`importSuccessMessage(summary)` appends `, N pengeluaran` only when `expenseCount > 0`.
+
 Compact v1 backups with `proofImage` absent (and `proofThumb` kept) remain valid;
 `BACKUP_VERSION` stays 1. `MAX_BACKUP_BYTES` is 25 MiB, enforced by `checkBackupSize` /
 `planImport` in `js/import-flow.js` before the text is parsed.
@@ -174,23 +231,32 @@ Compact v1 backups with `proofImage` absent (and `proofThumb` kept) remain valid
 
 | module | exports |
 |---|---|
-| `js/db.js` | `runTransaction`, `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `deleteBill`, `getBillsForPeriod`, `getBillsForRoom`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
-| `js/seed.js` | `ensureSeeded`, `completeSetupWizard`, `ensureBillsForCurrentPeriod` |
-| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `openMarkPaidBill`, `completeMarkPaid`, `completeMarkPaidBill`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaid`, `undoMarkPaidBill`, `backfillBills`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `ACTION_HANDLERS`, `buildWaReminder` |
+| `js/actions.js` | `PAYMENT_METHODS`, `openMarkPaidSheet`, `openMarkPaidBill`, `completeMarkPaidBill`, `completeMarkPaid`, `openAttachProofSheet`, `saveAttachedProof`, `undoMarkPaidBill`, `undoMarkPaid`, `deleteUnpaidBill`, `deleteUnpaidBillAction`, `advancePayment` (`ACTION_HANDLERS['advance-payment']`), `backfillBills` (`ACTION_HANDLERS['backfill-bills']`), `ACTION_HANDLERS` (also `delete-unpaid-bill`), `addExpense`, `deleteExpense`, `buildWaReminder` |
+| `js/advance-ui.js` | `ADVANCE_DEFAULT_MONTHS`, `ADVANCE_MIN_MONTHS`, `ADVANCE_MAX_MONTHS`, `ADVANCE_DEFAULT_METHOD`, `ADVANCE_YEARS_BACK`, `ADVANCE_YEARS_AHEAD`, `monthName`, `isoDateLocal`, `isValidIsoDate`, `paidAtFromDate`, `createAdvanceForm`, `createAdvanceSheet`, `advanceYearOptions`, `applyAdvanceChange`, `advanceSummary`, `advancePayload`, `advanceSuccessMessage`, `submitAdvance` |
 | `js/advance.js` | `MAX_ADVANCE_MONTHS`, `planAdvancePayment`, `applyAdvancePayment` |
-| `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
-| `js/utils.js` | `formatRupiah`, `pad2`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
-| `js/bill-sync.js` | `syncBillAfterRoomSave` |
+| `js/app.js` | (DOM entry point — no exports; routing, click/submit handlers, render loop) |
+| `js/arrears.js` | `buildArrears`, `arrearsLine` |
 | `js/backfill.js` | `MAX_BACKFILL_MONTHS`, `planBackfill`, `applyBackfill` |
-| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine`, `finishExport` |
-| `js/storage-info.js` | `PERSIST_GRANTED_TEXT`, `PERSIST_DENIED_TEXT`, `formatStorageBytes`, `requestPersistentStorage`, `readStorageInfo`, `storageUsageLabel`, `storagePersistLabel` |
-| `js/update-flow.js` | `UPDATE_AVAILABLE_TEXT`, `UPDATE_RELOAD_LABEL`, `createUpdateFlow` |
-| `js/write-guard.js` | `QUOTA_MESSAGE`, `GENERIC_WRITE_MESSAGE`, `isQuotaError`, `writeErrorMessage`, `guardWrite` |
-| `js/room-save.js` | `saveRoomEdit` |
-| `js/reminders.js` | `REMINDER_WINDOW_DAYS`, `buildTodayReminders` |
-| `js/media.js` | `validateProofDataUrl`, `prepareProofImages` — empty/non-image canvas output (`''`, `data:,`) throws an Indonesian error; the caller shows the toast |
 | `js/backup.js` | `BACKUP_VERSION` (`1`), `MAX_BACKUP_BYTES`, `validateSnapshot`, `parseBackupText` |
+| `js/bill-sync.js` | `syncBillAfterRoomSave` |
+| `js/billing-view.js` | `periodLabel`, `sortBillsNewestFirst`, `tagihanRow`, `tagihanRows`, `backfillMonthOptions`, `backfillDefaults`, `backfillPreview`, `backfillOffer`, `backfillToastMessage`, `vacateConfirmMessage`, `markPaidPeriodLabel` |
+| `js/db.js` | `runTransaction`, `getMeta`, `setMeta`, `getAllRooms`, `getRoom`, `putRoom`, `getBill`, `putBill`, `deleteBill`, `getBillsForPeriod`, `getAllBills`, `getBillsForRoom`, `getExpensesForPeriod`, `getAllExpenses`, `putExpense`, `deleteExpense`, `exportSnapshot`, `deleteBillsForRoom`, `clearAllData`, `importSnapshot` |
+| `js/expenses.js` | `INVALID_AMOUNT_ERROR`, `INVALID_DATE_ERROR`, `FUTURE_DATE_ERROR`, `INVALID_PERIOD_ERROR`, `validateExpenseInput`, `createExpense`, `buildMonthSummary` |
+| `js/export-flow.js` | `EXPORT_MODES`, `BACKUP_NUDGE_DAYS`, `compactSnapshot`, `backupFileName`, `exportResultToast`, `backupStatus`, `backupStatusLine`, `finishExport` |
 | `js/import-flow.js` | `FILE_TOO_LARGE`, `IMPORT_ERROR_TITLES`, `formatBytes`, `checkBackupSize`, `planImport`, `importSuccessMessage`, `exportToastMessage`, `exportedAtLabel` |
+| `js/media.js` | `validateProofDataUrl`, `prepareProofImages` — empty/non-image canvas output (`''`, `data:,`) throws an Indonesian error; the caller shows the toast |
+| `js/reminders.js` | `REMINDER_WINDOW_DAYS`, `buildTodayReminders` |
+| `js/render-setup.js` | `renderSetup` |
+| `js/render.js` | `renderDashboard`, `renderHistory`, `todayLocalDate`, `renderExpenses`, `renderDetail`, `renderEdit`, `renderKelola`, `renderOverlay` |
+| `js/room-model.js` | `isRoomVacant`, `roomDisplayName`, `createEmptyRoom`, `createDefaultRooms`, `normalizeRoomOnSave` |
+| `js/room-save.js` | `saveRoomEdit` |
+| `js/seed.js` | `ensureSeeded`, `completeSetupWizard`, `ensureBillsForCurrentPeriod` |
+| `js/shell.js` | `shellHeader` |
+| `js/storage-info.js` | `PERSIST_GRANTED_TEXT`, `PERSIST_DENIED_TEXT`, `formatStorageBytes`, `requestPersistentStorage`, `readStorageInfo`, `storageUsageLabel`, `storagePersistLabel` |
+| `js/sw-status.js` | `STATUS_CACHE`, `STATUS_KEY`, `readShellStatus`, `shellStatusLabel` |
+| `js/update-flow.js` | `UPDATE_AVAILABLE_TEXT`, `UPDATE_RELOAD_LABEL`, `createUpdateFlow` |
+| `js/utils.js` | `formatRupiah`, `pad2`, `periodKey`, `parsePeriod`, `monthLabel`, `shortDate`, `formatPaidDateTime`, `paymentLabel`, `dueDateForPeriod`, `billId`, `startOfDay`, `diffDays`, `paymentStatus`, `INVALID_PAID_AT_ERROR`, `FUTURE_PAID_AT_ERROR`, `parsePaidAtInput`, `formatPhoneDisplay`, `waPhoneLink`, `escapeHtml` |
+| `js/write-guard.js` | `QUOTA_MESSAGE`, `GENERIC_WRITE_MESSAGE`, `isQuotaError`, `writeErrorMessage`, `guardWrite` |
 
 ## Backup export modes and health
 
@@ -271,14 +337,72 @@ fields. Returns `{ok, error, actions, periods, created, updated, skipped, total}
 action is `{action: 'create' | 'mark-paid' | 'skip', period, id, bill}` and `bill` is the
 exact record to store. `applyAdvancePayment` writes the non-skip actions.
 
-## Covered by `tests/flow.test.mjs` (9 flow tests)
+## Tunggakan (arrears)
+
+`js/arrears.js` (pure, no DOM/IndexedDB) turns stored bills into the dashboard "Tunggakan"
+section — unpaid bills of **past periods**, including a vacated room's stored debt:
+
+- `buildArrears({ rooms = [], bills = [], currentPeriod, today = new Date() })` →
+  `{ ok, error, total, count, rooms: [{ code, tenantName, vacant, total, count, oldestPeriod,
+  items: [{ id, period, periodLabel, amount, dueDate, daysLate }] }] }`. Counts every bill
+  with `status === 'unpaid'` and `period < currentPeriod` whose room exists in `rooms`
+  (orphan bills skipped; vacant rooms included). `currentPeriod` defaults to
+  `periodKey(today)`; invalid → `{ ok:false, error:'Periode tidak valid', total:0, count:0,
+  rooms:[] }`. Per room: `items` newest first, `periodLabel = monthLabel(...)`,
+  `daysLate = max(0, diffDays(today, dueDate))` (0 when unparseable), `tenantName` from the
+  newest counted bill's snapshot → `room.tenantName` → `roomDisplayName(room)`,
+  `vacant = isRoomVacant(room)`. Rooms sorted by `total` desc then `code`. Pure: no writes.
+- `arrearsLine(arrears)` → `null` when `!ok` or no rooms, else
+  `Tunggakan: Rp <total> dari <N> kamar` (+ ` (<V> kamar kosong)` when a counted room is vacant).
+
+`js/db.js` exposes `getAllBills()` (readonly, every bill, sorted `period` asc then `roomCode`
+asc) — the only all-periods read besides `exportSnapshot()`. The dashboard renders the section
+only when `arrears.ok && arrears.rooms.length > 0`, between the Pemasukan card and the status
+filter chips, with text-only 44px rows (`data-action="open-detail" data-code="..."`).
+
+## Pengeluaran (expenses)
+
+Simple expense recorder (owner request 2027-01-02): no bookkeeping, no categories, no balance.
+The month view shows two numbers only — **Masuk** (paid bills of the period) and **Keluar**
+(expenses of the period).
+
+- `js/expenses.js` (pure): `validateExpenseInput({ amount, date, note }, now)` →
+  `{ ok, error, values }` with frozen errors `'Jumlah pengeluaran harus lebih dari 0'`,
+  `'Tanggal pengeluaran tidak valid'`, `'Tanggal pengeluaran tidak boleh di masa depan'`
+  (constants `INVALID_AMOUNT_ERROR`, `INVALID_DATE_ERROR`, `FUTURE_DATE_ERROR`,
+  `INVALID_PERIOD_ERROR`); `values = { amount, date(ISO), period(YYYY-MM), note }`.
+  `createExpense(input, { now, id })` → `{ ok, expense, error }`, `expense = { id, period,
+  date, amount, note, createdAt }` (default id `exp_<epochMs>_<rand4>`).
+  `buildMonthSummary({ bills, expenses, period })` → `{ ok, error, income, expense,
+  incomeLabel, expenseLabel, expenseCount }` where `income` = sum of `amount` of bills with
+  that `period` and `status === 'paid'` and `expense` = sum of `amount` of that period's
+  expenses; invalid period → `ok:false, error:'Periode tidak valid'`. No net/balance field.
+- `js/actions.js`: `addExpense(payload)` → `{ ok, expense, message, error }` (success
+  `'Pengeluaran dicatat'`; invalid → `ok:false` + error, no write) and `deleteExpense(id)` →
+  `'Pengeluaran dihapus'` / error `'Pengeluaran tidak ditemukan'`. Neither is in
+  `ACTION_HANDLERS` — `js/app.js` calls them directly.
+- `js/db.js`: store `expenses` (see Stores); `getExpensesForPeriod(period)`,
+  `getAllExpenses()` (date asc, id asc), `putExpense(expense)`, `deleteExpense(id)`;
+  `clearAllData()` clears `expenses` too.
+- UI: the dashboard Pemasukan card shows a two-column stat row `Masuk` / `Keluar` (current
+  period, values from `buildMonthSummary`) and a text button `Lihat pengeluaran`
+  (`data-action="open-expenses"` → `#/pengeluaran`). `#/pengeluaran` renders
+  `renderExpenses(appEl, state)` (`state.expensePeriod` default current period; month
+  prev/next `expense-month-prev` / `expense-month-next`; summary from `buildMonthSummary`;
+  `Tambah pengeluaran` → overlay `state.expenseForm` titled `Catat pengeluaran` with
+  `amount` / `date` / `note` fields, `confirm-expense`, `close-expense-form`; per-row
+  `data-action="delete-expense" data-id="..."`; empty month `Belum ada pengeluaran bulan ini`).
+
+## Test inventory (233 flow tests across 29 test files — `FLOW_FLOOR=233`)
+
+`tests/flow.test.mjs` covers the end-to-end core flows:
 
 seed 10 empty rooms → occupy a room → setup creates the bill with rent + due date →
 vacant room has no current bill and mark-paid refuses it → mark paid stores method/ref/proof →
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
-The full suite on `master` (88 flow tests across 12 test files — the `FLOW_FLOOR` in `test.sh`):
+The full suite on `master`: 233 flow tests across 29 test files (`FLOW_FLOOR=233` in `test.sh`).
 
 | test file | tests | coverage |
 |---|---|---|
@@ -294,6 +418,23 @@ The full suite on `master` (88 flow tests across 12 test files — the `FLOW_FLO
 | `tests/room-input.test.mjs` | 3 | `normalizeRoomOnSave` rejects invalid rent (Indonesian error, accepts 0 or more) and `dueDay` outside integer 1–31; invalid form values leave the saved room unchanged and a valid form still saves |
 | `tests/a11y.test.mjs` | 5 | dashboard settings/filter chips and history month chips/arrows are 44px targets with labels; detail / edit / kelola / setup back buttons labelled 44px targets; edit and setup inputs keep the focus ring; every overlay sheet close button carries `aria-label="Tutup"`, a 44px target and an `aria-hidden` icon |
 | `tests/sw-status.test.mjs` | 4 | `shellStatusLabel` reports a completed shell with cached/total counts and cache name, names the failed entries, and handles a missing status without throwing; `readShellStatus` returns null without the Cache API and exposes `STATUS_CACHE` / `STATUS_KEY` |
+| `tests/advance-ui.test.mjs` | 9 | advance payment sheet: form defaults/validation, year options, live summary, payload, submit + dispatch |
+| `tests/billing-ui.test.mjs` | 11 | Tagihan list rows + capabilities, late payment by bill id, backfill preview/confirm, vacate confirm |
+| `tests/backup-compat.test.mjs` | 9 | golden fixtures v1 full / compact (no `proofImage`) / legacy (no `tenantName`, no proof keys) validate + import; poisoned copy refused before the device; minimal old bill validates; `version: 2` refused |
+| `tests/export-flow.test.mjs` | 9 | compact snapshot, backup file names, export toasts, backup status/nudge, `finishExport` ordering |
+| `tests/render.test.mjs` | 17 | render layer over real modules: dashboard (vacant/unpaid/paid cards, totals, filters, reminders, backup nudge, escaping), detail, history, edit, kelola, every overlay |
+| `tests/arrears.test.mjs` | 8 | Tunggakan data core: past unpaid per room, current/paid/future excluded, vacant stored debt with name fallback, orphans skipped, sort, `daysLate`, `arrearsLine`, `getAllBills` |
+| `tests/arrears-ui.test.mjs` | 7 | dashboard Tunggakan section: hidden when empty, rows/labels/totals, escaping, 44px buttons, icon-only count still 1 |
+| `tests/paid-at.test.mjs` | 13 | `parsePaidAtInput` rules, mark-paid/attach-proof `paidAt` honoured + refusals, `userMessage` through `guardWrite`, `openAttachProofSheet.paidAt` |
+| `tests/paid-at-ui.test.mjs` | 8 | Tanggal bayar inputs in mark-paid + attach-proof sheets, prefilled `YYYY-MM-DD`, payload wiring, stored date integration |
+| `tests/delete-unpaid.test.mjs` | 8 | `deleteUnpaidBill` refusals (missing / paid / current period), past + vacant debt deleted, `ACTION_HANDLERS['delete-unpaid-bill']` |
+| `tests/delete-bill-ui.test.mjs` | 6 | `tagihanRow.canDelete` flags, Hapus button markup + 44px, flow: delete then detail re-render |
+| `tests/expenses.test.mjs` | 13 | expenses validation/create/summary, `addExpense`/`deleteExpense`, DB v1→v2 upgrade, export/import round trip, `EXPENSE_INVALID`/`EXPENSE_DUPLICATE`, `importSuccessMessage` |
+| `tests/expenses-ui.test.mjs` | 10 | dashboard Masuk/Keluar rows, `#/pengeluaran` screen, month nav, expense sheet overlay, escaping, add/delete flow |
+| `tests/reminders.test.mjs` | 4 | `buildTodayReminders`: window, ordering, vacant/paid excluded, snapshot name |
+| `tests/storage-info.test.mjs` | 4 | storage labels, persistent-storage request, usage/persist text |
+| `tests/update-flow.test.mjs` | 4 | SW update banner flow (hadController, reload, dismiss, status) |
+| `tests/write-guard.test.mjs` | 5 | quota detection, messages, `guardWrite` keeps state on failure, retry, `userMessage` passthrough |
 
 ## Known gap — closed
 

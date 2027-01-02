@@ -14,11 +14,14 @@ branch `master`, root). One user (the owner), iPhone Safari, standalone PWA.
 
 - No framework, no bundler, no TypeScript, no transpiler. Plain ES modules loaded by
   `<script type="module" src="js/app.js">`.
-- No new runtime dependencies. `package.json` `devDependencies` exist only for tests
-  (`fake-indexeddb`); `node_modules/` is gitignored and never shipped.
+- No new runtime dependencies. `package.json` `devDependencies` exist only for the test
+  gate (`fake-indexeddb`) and the Tailwind CSS build (`tailwindcss`, `@tailwindcss/forms`);
+  `node_modules/` is gitignored and never shipped.
 - All paths relative (`./js/...`, `icons/...`) so subpath hosting keeps working.
-- Tailwind comes from the CDN plus `js/tailwind-config.js`; fonts and Material Symbols
-  come from Google. Do not add another CDN.
+- The shell is fully self-hosted: `css/app.css` is prebuilt from `css/input.css` +
+  `tailwind.config.js` with `npm run css` (commit the regenerated file), and the fonts and
+  icons live in `fonts/`. `index.html` loads no third-party origin — the gate rejects a CDN
+  link.
 
 ## Language
 
@@ -64,9 +67,11 @@ scripts/smoke.sh  # post-deploy smoke against the live Pages site
 - New behaviour needs a flow test in `tests/` (same file or a new `*.test.mjs`).
   Do not weaken or delete an existing test to make a green run; say so in the PR if you
   think a test is wrong.
-- Flow-test floor: `test.sh` carries `FLOW_FLOOR=13` and fails when the number of passing
+- Flow-test floor: `test.sh` carries `FLOW_FLOOR=233` and fails when the number of passing
   flow tests drops below it. Add tests -> raise the floor in the same PR. The floor on
   `master` only ever goes up; deleting a test is a visible gate failure, not a green run.
+- Doc drift: `test.sh` fails when a `js/*.js` module or a `tests/*.test.mjs` file is not
+  named in `docs/contract.md` — document your new module / test file there in the same PR.
 
 ## Git and review
 
