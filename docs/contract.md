@@ -423,8 +423,8 @@ The month view shows two numbers only — **Masuk** (paid bills of the period) a
 
 Owner statement 2027-01-02: the product name stays generic **Kosku** (`document.title`,
 manifest, icon, setup heading); inside the app the owner sets her own **nama kos**,
-**jumlah kamar** and **logo**. The data core is `js/general-settings.js` (frozen API — the
-`Pengaturan umum` UI card consumes exactly this). No schema change and no `DB_VERSION` bump.
+**jumlah kamar** and **logo**. The data core is `js/general-settings.js` (frozen API, consumed
+by the `Pengaturan umum` UI). No schema change and no `DB_VERSION` bump.
 
 ### Storage and defaults
 
@@ -484,9 +484,9 @@ a refusal or a failure leaves the data untouched. Returns
   `Jumlah kamar disimpan: <target> kamar (<removed.length> kamar dihapus)`.
 - **Unchanged** (target === current): no writes; message `Jumlah kamar disimpan: <target> kamar`.
 
-### Frozen UI contract (follow-up UI card)
+### UI contract (implemented)
 
-- `renderKelola` gets a first section titled `Pengaturan umum` with `#kos-name-form`
+- `renderKelola` has a first section titled `Pengaturan umum` with `#kos-name-form`
   (`input[name=kosName]`, maxlength 40, button `Simpan nama kos`), `#room-count-form`
   (`input[name=roomCount]`, 1–99, button `Simpan jumlah kamar`), a logo picker
   (`data-action="logo-file"`, `accept="image/*"`, label `Pilih logo`), a logo preview 48×48
@@ -497,8 +497,12 @@ a refusal or a failure leaves the data untouched. Returns
   0.85 otherwise; errors `'Logo harus berupa gambar (JPG/PNG)'`, `'Ukuran logo maksimal 5 MB'`,
   `'Gagal memproses logo — hasil gambar kosong, coba gambar lain'`.
 - `document.title`, manifest, icon and setup heading stay Kosku.
+- `js/app.js` wires the section: submit on `#kos-name-form` / `#room-count-form` runs through
+  `guardWrite` (toast 4000 ms with the result message or error; no re-render on validation
+  error), `change` on `[data-action="logo-file"]` runs `prepareLogoImage(file)` → `saveKosLogo`
+  → re-render → toast, and click on `[data-action="clear-logo"]` runs `guardWrite(clearKosLogo)`.
 
-## Test inventory (256 flow tests across 30 test files — `FLOW_FLOOR=256`)
+## Test inventory (270 flow tests across 30 test files — `FLOW_FLOOR=270`)
 
 `tests/flow.test.mjs` covers the end-to-end core flows:
 
@@ -507,7 +511,7 @@ vacant room has no current bill and mark-paid refuses it → mark paid stores me
 undo clears it → export round-trips through JSON into a wiped device → malformed import
 rejected without touching data → monthly pass keeps a paid bill → WA reminder text/phone.
 
-The full suite on `master`: 256 flow tests across 30 test files (`FLOW_FLOOR=256` in `test.sh`).
+The full suite on `master`: 270 flow tests across 30 test files (`FLOW_FLOOR=270` in `test.sh`).
 
 | test file | tests | coverage |
 |---|---|---|
@@ -519,15 +523,15 @@ The full suite on `master`: 256 flow tests across 30 test files (`FLOW_FLOOR=256
 | `tests/late-payment.test.mjs` | 7 | marking and undoing a past bill by bill id: paid bill shows up in history, undo clears the six payment fields, double-paid no-op, missing ids and undoing an unpaid bill refused without writes, a payment without new proof keeps the stored proof, a past bill is still payable after the room is vacated, current-period path via `completeMarkPaid` / `undoMarkPaid` |
 | `tests/backup.test.mjs` | 19 | frozen constants; valid snapshot and `parseBackupText` (valid, BOM, truncated/non-JSON); `NOT_OBJECT`, `MISSING_ARRAYS`, `UNSUPPORTED_VERSION`, `ROOM_INVALID`, `ROOM_DUPLICATE`, `BILL_INVALID`, `BILL_DUPLICATE`, `BILL_ORPHAN`; collecting every problem; poisoned bill fields → `BILL_INVALID` with Indonesian messages; id vs `roomCode_period` mismatch; compact v1 backup without `proofImage` accepted |
 | `tests/import-flow.test.mjs` | 9 | size gate before parsing; broken JSON → `NOT_JSON`; unsupported version code; every error code has an Indonesian title; valid export plans a confirmation and only confirmed data is imported; toasts quote counts/size and warn on oversized exports; poisoned backup rejected by `planImport` leaving data untouched; import into an empty device sets the meta keys and keeps exactly the imported rooms; compact v1 backup without `proofImage` imports with the thumb kept |
-| `tests/media.test.mjs` | 3 | `validateProofDataUrl` accepts image data URLs, rejects empty/non-image; `prepareProofImages` returns thumb + full; throws an Indonesian error instead of storing an empty canvas image |
+| `tests/media.test.mjs` | 9 | `validateProofDataUrl` accepts image data URLs, rejects empty/non-image; `prepareProofImages` returns thumb + full; throws an Indonesian error instead of storing an empty canvas image; logo: 512 px / 5 MB limits, `prepareLogoImage` re-encodes JPEG sources as JPEG 0.85, keeps PNG for PNG/WebP/GIF, downscales so both canvas axes stay ≤ 512 px, rejects non-image and over-5 MB files with the exact Indonesian messages, throws the logo error on an empty canvas result |
 | `tests/room-input.test.mjs` | 3 | `normalizeRoomOnSave` rejects invalid rent (Indonesian error, accepts 0 or more) and `dueDay` outside integer 1–31; invalid form values leave the saved room unchanged and a valid form still saves |
 | `tests/a11y.test.mjs` | 5 | dashboard settings/filter chips and history month chips/arrows are 44px targets with labels; detail / edit / kelola / setup back buttons labelled 44px targets; edit and setup inputs keep the focus ring; every overlay sheet close button carries `aria-label="Tutup"`, a 44px target and an `aria-hidden` icon |
 | `tests/sw-status.test.mjs` | 4 | `shellStatusLabel` reports a completed shell with cached/total counts and cache name, names the failed entries, and handles a missing status without throwing; `readShellStatus` returns null without the Cache API and exposes `STATUS_CACHE` / `STATUS_KEY` |
 | `tests/advance-ui.test.mjs` | 9 | advance payment sheet: form defaults/validation, year options, live summary, payload, submit + dispatch |
 | `tests/billing-ui.test.mjs` | 11 | Tagihan list rows + capabilities, late payment by bill id, backfill preview/confirm, vacate confirm |
-| `tests/backup-compat.test.mjs` | 9 | golden fixtures v1 full / compact (no `proofImage`) / legacy (no `tenantName`, no proof keys) validate + import; poisoned copy refused before the device; minimal old bill validates; `version: 2` refused |
+| `tests/backup-compat.test.mjs` | 10 | golden fixtures v1 full / compact (no `proofImage`) / legacy (no `tenantName`, no proof keys) parse, validate + import with the committed summary counts; restored device re-exports a valid snapshot; poisoning refused before the device; a backup with the pre-rename file name still imports; minimal old bill validates; newer `version: 2` refused |
 | `tests/export-flow.test.mjs` | 9 | compact snapshot, backup file names, export toasts, backup status/nudge, `finishExport` ordering |
-| `tests/render.test.mjs` | 17 | render layer over real modules: dashboard (vacant/unpaid/paid cards, totals, filters, reminders, backup nudge, escaping), detail, history, edit, kelola, every overlay |
+| `tests/render.test.mjs` | 25 | render layer over real modules: dashboard (vacant/unpaid/paid cards, totals, filters, reminders, backup nudge, escaping), detail, history, edit, kelola, every overlay; general settings UI: `Pengaturan umum` above backup with name/room-count/logo controls, prefilled and escaped kos name + room count, 48×48 `object-cover` logo preview with `Hapus logo` only when stored, header kos name + 32×32 `object-cover` logo on dashboard and history, `Kosku` fallback for empty/whitespace names and escaping, placeholder tile, real room-count subtitle after 10→7, setup heading stays Kosku with a stored kos name |
 | `tests/arrears.test.mjs` | 8 | Tunggakan data core: past unpaid per room, current/paid/future excluded, vacant stored debt with name fallback, orphans skipped, sort, `daysLate`, `arrearsLine`, `getAllBills` |
 | `tests/arrears-ui.test.mjs` | 7 | dashboard Tunggakan section: hidden when empty, rows/labels/totals, escaping, 44px buttons, icon-only count still 1 |
 | `tests/paid-at.test.mjs` | 13 | `parsePaidAtInput` rules, mark-paid/attach-proof `paidAt` honoured + refusals, `userMessage` through `guardWrite`, `openAttachProofSheet.paidAt` |
