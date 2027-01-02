@@ -366,12 +366,14 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#attach-proof-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
+    const paidAt = form?.querySelector('[name=paidAt]')?.value || '';
     const result = await guardWrite(() =>
       saveAttachedProof(
         {
           billId: state.attachProof.billId,
           method,
           paymentRef,
+          paidAt,
           proofThumb: state.attachProof.proofThumb,
           proofImage: state.attachProof.proofImage,
         },
@@ -410,9 +412,11 @@ async function handleClick(event) {
     const form = overlayEl.querySelector('#mark-paid-form');
     const method = form?.querySelector('[name=paymentMethod]')?.value || 'Transfer';
     const paymentRef = form?.querySelector('[name=paymentRef]')?.value || '';
+    const paidAt = form?.querySelector('[name=paidAt]')?.value || '';
     const payload = {
       method,
       paymentRef,
+      paidAt,
       proofThumb: sheet.proofThumb,
       proofImage: sheet.proofImage,
     };

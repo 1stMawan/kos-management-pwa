@@ -29,6 +29,7 @@ import {
   advanceSummary,
   advanceYearOptions,
   monthName,
+  isoDateLocal,
 } from './advance-ui.js';
 import { buildTodayReminders } from './reminders.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
@@ -537,6 +538,18 @@ export async function renderKelola(appEl, shellStatus = null, storage = null) {
     </main></div>`;
 }
 
+/**
+ * Value for the "Tanggal bayar" `<input type="date">`: local YYYY-MM-DD, because a browser
+ * discards any other format (the sheet carries the stored ISO timestamp verbatim).
+ * Empty/null and unparseable values render as an empty field.
+ */
+function paidAtInputValue(value) {
+  if (!value) return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : isoDateLocal(date);
+}
+
 export function renderOverlay(overlayEl, state) {
   let html = '';
   if (state.markPaid) {
@@ -554,6 +567,9 @@ export function renderOverlay(overlayEl, state) {
         <p class="font-label text-label-sm text-on-surface-variant">${escapeHtml(markPaidPeriodLabel(m))}</p>
         <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
         <form id="mark-paid-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tanggal bayar</span>
+            <input type="date" name="paidAt" value="${escapeHtml(paidAtInputValue(m.paidAt))}" class="${inputCls} font-mono" />
+            <span class="font-body text-body-sm text-on-surface-variant">Kosongkan untuk tanggal hari ini</span></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Cara bayar</span>
             <select name="paymentMethod" class="${inputCls}">${methods}</select></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
@@ -630,6 +646,9 @@ export function renderOverlay(overlayEl, state) {
         <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(m.tenantName)} • ${m.code}</p>
         <p class="font-display text-display-lg-mobile tabular-nums">${formatRupiah(m.amount)}</p>
         <form id="attach-proof-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tanggal bayar</span>
+            <input type="date" name="paidAt" value="${escapeHtml(paidAtInputValue(m.paidAt))}" class="${inputCls} font-mono" />
+            <span class="font-body text-body-sm text-on-surface-variant">Kosongkan untuk mempertahankan tanggal tercatat</span></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Cara bayar</span>
             <select name="paymentMethod" class="${inputCls}">${methods}</select></label>
           <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Referensi (opsional)</span>
