@@ -1,8 +1,9 @@
-import { getRoom, getBill, putBill } from './db.js';
+import { getRoom, getBill, putBill, deleteBill } from './db.js';
 import {
   billId,
   dueDateForPeriod,
   formatRupiah,
+  monthLabel,
   parsePeriod,
   periodKey,
   shortDate,
@@ -213,6 +214,49 @@ export async function undoMarkPaid(code, state) {
 }
 
 /**
+ * Delete a mistakenly created stored bill. Only a past-period unpaid bill can go:
+ * a paid bill (undo it first) and the current-period bill (the monthly pass would
+ * recreate it) are refused without writing anything.
+ * @returns {Promise<{ok: boolean, bill: object|null, message: string|null, error: string|null}>}
+ *   `ok: false` with `error` when the bill is missing, paid or of the current period.
+ */
+export async function deleteUnpaidBill(billIdStr) {
+  if (!billIdStr) return { ok: false, bill: null, message: null, error: 'Tagihan tidak ditemukan' };
+  const bill = await getBill(billIdStr);
+  if (!bill) return { ok: false, bill: null, message: null, error: 'Tagihan tidak ditemukan' };
+  if (bill.status === 'paid') {
+    return {
+      ok: false,
+      bill,
+      message: null,
+      error: 'Tagihan sudah lunas — batalkan status lunas dulu',
+    };
+  }
+  const now = new Date();
+  const currentPeriod = periodKey(now.getFullYear(), now.getMonth());
+  if (bill.period === currentPeriod) {
+    return { ok: false, bill, message: null, error: 'Tagihan bulan ini tidak bisa dihapus' };
+  }
+  await deleteBill(bill.id);
+  const { year, monthIndex } = parsePeriod(bill.period);
+  return {
+    ok: true,
+    bill,
+    message: `Tagihan ${monthLabel(year, monthIndex)} dihapus`,
+    error: null,
+  };
+}
+
+/**
+ * Handler for the `delete-unpaid-bill` action: payload `{ billId }` (a bare bill id
+ * string is also accepted), same envelope as `deleteUnpaidBill`.
+ */
+export async function deleteUnpaidBillAction(payload = {}) {
+  const billIdStr = typeof payload === 'string' ? payload : payload?.billId;
+  return deleteUnpaidBill(billIdStr);
+}
+
+/**
  * Handler for the `advance-payment` action (bayar lanjut): pays N consecutive months for
  * one non-vacant room and returns `{ok, created, updated, skipped, total, periods, error}`.
  */
@@ -232,6 +276,7 @@ export async function backfillBills(payload) {
 export const ACTION_HANDLERS = {
   'advance-payment': advancePayment,
   'backfill-bills': backfillBills,
+  'delete-unpaid-bill': deleteUnpaidBillAction,
 };
 
 export async function buildWaReminder(code) {
