@@ -24,6 +24,9 @@ import {
   periodKey,
 } from '../js/utils.js';
 import { PERSIST_GRANTED_TEXT } from '../js/storage-info.js';
+import { renderSetup } from '../js/render-setup.js';
+import { shellHeader } from '../js/shell.js';
+import { saveKosLogo, saveKosName, saveRoomCount } from '../js/general-settings.js';
 
 const NOW = new Date();
 const Y = NOW.getFullYear();
@@ -406,4 +409,144 @@ test('attach-proof, proof viewer and import-confirm overlays render their conten
   const idle = el();
   renderOverlay(idle, {});
   assert.equal(idle.innerHTML, '');
+});
+
+
+test('settings screen shows Pengaturan umum above backup with name, room-count and logo controls', async () => {
+  const app = el();
+  await renderKelola(app, null, null);
+  const html = app.innerHTML;
+  assert.ok(html.includes('>Pengaturan umum</h2>'));
+  assert.ok(html.indexOf('Pengaturan umum') < html.indexOf('Backup JSON'), 'Pengaturan umum is the first section');
+  assert.ok(html.includes('id="kos-name-form"'));
+  assert.ok(html.includes('name="kosName"'));
+  assert.ok(html.includes('maxlength="40"'));
+  assert.ok(html.includes('placeholder="Kosku"'));
+  assert.ok(html.includes('Simpan nama kos'));
+  assert.ok(html.includes('id="room-count-form"'));
+  assert.ok(html.includes('name="roomCount"'));
+  assert.ok(html.includes('type="number" min="1" max="99" step="1"'));
+  assert.ok(/name="roomCount"[^>]*value="10"/.test(html), 'room count prefilled with the current count');
+  assert.ok(html.includes('Simpan jumlah kamar'));
+  assert.ok(html.includes('data-action="logo-file"'));
+  assert.ok(html.includes('accept="image/*"'));
+  assert.ok(html.includes('Pilih logo'));
+  assert.ok(html.includes('Gambar JPG/PNG maksimal 5 MB'));
+  assert.doesNotMatch(html, /data-action="clear-logo"/);
+  // Existing kelola sections stay below.
+  assert.ok(html.includes('Ekspor ringkas'));
+  assert.ok(html.includes('Penyimpanan HP'));
+  assert.ok(html.includes('Aplikasi offline'));
+});
+
+test('kelola prefills the stored kos name and room count, escaping the name', async () => {
+  const evil = 'Bu "Sri" <x>';
+  await saveKosName(evil);
+  const lowered = await saveRoomCount('7');
+  assert.equal(lowered.ok, true);
+  const app = el();
+  await renderKelola(app);
+  assert.ok(app.innerHTML.includes(`value="${escapeHtml(evil)}"`));
+  assert.ok(!app.innerHTML.includes(`value="${evil}"`));
+  assert.ok(/name="roomCount"[^>]*value="7"/.test(app.innerHTML));
+});
+
+test('kelola logo preview uses a fixed 48x48 object-cover box and Hapus logo only when a logo is stored', async () => {
+  const empty = el();
+  await renderKelola(empty);
+  assert.doesNotMatch(empty.innerHTML, /data-action="clear-logo"/);
+  assert.match(empty.innerHTML, /class="w-12 h-12 rounded overflow-hidden border border-outline-variant shrink-0 bg-surface-container-high flex items-center justify-center"><span class="material-symbols-outlined[^"]*" aria-hidden="true">image<\/span>/);
+
+  await saveKosLogo('data:image/png;base64,LOGO');
+  const app = el();
+  await renderKelola(app);
+  assert.ok(
+    app.innerHTML.includes(
+      '<div class="w-12 h-12 rounded overflow-hidden border border-outline-variant shrink-0"><img src="data:image/png;base64,LOGO" alt="Logo kos" class="w-12 h-12 object-cover" /></div>',
+    ),
+  );
+  assert.ok(app.innerHTML.includes('data-action="clear-logo"'));
+  assert.ok(app.innerHTML.includes('Hapus logo'));
+  assert.doesNotMatch(app.innerHTML, /width:\s*auto/);
+});
+
+test('dashboard and history headers render the stored kos name and a 32x32 object-cover logo', async () => {
+  await saveKosName('Dahlia Kost');
+  await saveKosLogo('data:image/png;base64,LOGO');
+
+  for (const [where, draw] of [
+    ['dashboard', (target) => renderDashboard(target, { filter: 'all' })],
+    ['history', (target) => renderHistory(target, { historyPeriod: PERIOD })],
+  ]) {
+    const app = el();
+    await draw(app);
+    assert.ok(app.innerHTML.includes('>Dahlia Kost</h1>'), `${where}: stored kos name in the h1`);
+    assert.ok(app.innerHTML.includes('<div class="flex items-center gap-sm min-w-0">'), `${where}: name row can shrink`);
+    assert.ok(app.innerHTML.includes('<div class="min-w-0"><h1 class="font-headline text-headline-md text-on-surface truncate">'), `${where}: truncated h1 inside min-w-0`);
+    const logoTag = (app.innerHTML.match(/<img src="data:image\/png;base64,LOGO"[^>]*>/) || [''])[0];
+    assert.equal(
+      logoTag,
+      '<img src="data:image/png;base64,LOGO" alt="Logo kos" class="w-8 h-8 rounded object-cover shrink-0 border border-outline-variant" />',
+      `${where}: fixed 32x32 logo slot`,
+    );
+    assert.doesNotMatch(logoTag, /width:\s*auto/);
+    assert.doesNotMatch(logoTag, /style=/);
+    assert.ok(!app.innerHTML.includes('>home_work</span>'), `${where}: placeholder replaced by the logo`);
+  }
+});
+
+test('dashboard header falls back to Kosku for an empty or whitespace name and escapes HTML in a name', async () => {
+  const fresh = el();
+  await renderDashboard(fresh, { filter: 'all' });
+  assert.ok(fresh.innerHTML.includes('<h1 class="font-headline text-headline-md text-on-surface truncate">Kosku</h1>'));
+  assert.ok(fresh.innerHTML.includes('>home_work</span>'));
+  assert.doesNotMatch(fresh.innerHTML, /alt="Logo kos"/);
+
+  await saveKosName('');
+  const cleared = el();
+  await renderDashboard(cleared, { filter: 'all' });
+  assert.ok(cleared.innerHTML.includes('>Kosku</h1>'));
+
+  await setMeta('kosName', '   ');
+  const blank = el();
+  await renderDashboard(blank, { filter: 'all' });
+  assert.ok(blank.innerHTML.includes('>Kosku</h1>'));
+
+  const evil = '<img src=x onerror=alert(1)>';
+  await saveKosName(evil);
+  const app = el();
+  await renderDashboard(app, { filter: 'all' });
+  assert.ok(!app.innerHTML.includes(evil));
+  assert.ok(app.innerHTML.includes(`>${escapeHtml(evil)}</h1>`));
+});
+
+test('shellHeader without kosName or logo still renders Kosku and the placeholder tile', () => {
+  const html = shellHeader({ tab: 'kamar', subtitle: `10 Kamar • ${monthLabel(Y, M)}` });
+  assert.ok(html.includes('>Kosku</h1>'));
+  assert.ok(html.includes('>home_work</span>'));
+  assert.doesNotMatch(html, /alt="Logo kos"/);
+});
+
+test('dashboard and history subtitles show the real room count after lowering to 7 rooms', async () => {
+  const lowered = await saveRoomCount('7');
+  assert.equal(lowered.ok, true);
+  assert.equal(lowered.roomCount, 7);
+
+  const dash = el();
+  await renderDashboard(dash, { filter: 'all' });
+  assert.ok(dash.innerHTML.includes(`7 Kamar • ${monthLabel(Y, M)}`));
+  assert.doesNotMatch(dash.innerHTML, /10 Kamar/);
+
+  const hist = el();
+  await renderHistory(hist, { historyPeriod: PERIOD });
+  assert.ok(hist.innerHTML.includes(`7 Kamar • ${monthLabel(Y, M)}`));
+  assert.doesNotMatch(hist.innerHTML, /10 Kamar/);
+});
+
+test('setup screen keeps the Kosku heading even when a kos name is stored', async () => {
+  await saveKosName('Dahlia Kost');
+  const app = el();
+  await renderSetup(app);
+  assert.ok(app.innerHTML.includes('Setup Kosku'));
+  assert.ok(!app.innerHTML.includes('Dahlia Kost'));
 });

@@ -44,7 +44,8 @@ import {
   backfillToastMessage,
   vacateConfirmMessage,
 } from './billing-view.js';
-import { prepareProofImages } from './media.js';
+import { prepareLogoImage, prepareProofImages } from './media.js';
+import { saveKosName, saveRoomCount, saveKosLogo, clearKosLogo } from './general-settings.js';
 import { applyAdvanceChange, createAdvanceSheet, submitAdvance } from './advance-ui.js';
 import { normalizeRoomOnSave, isRoomVacant, roomDisplayName } from './room-model.js';
 import { syncBillAfterRoomSave } from './bill-sync.js';
@@ -256,6 +257,16 @@ async function handleClick(event) {
     state.filter = 'all';
     showToast('Data direset — mulai setup lagi');
     navigate('#/setup');
+    return;
+  }
+  if (action === 'clear-logo') {
+    const wrapped = await guardWrite(() => clearKosLogo());
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    await render();
+    showToast(wrapped.value.message);
     return;
   }
   if (action === 'go-kamar') return navigate('#/');
@@ -688,6 +699,42 @@ async function handleClick(event) {
 }
 
 async function handleSubmit(event) {
+  const kosNameForm = event.target.closest('#kos-name-form');
+  if (kosNameForm) {
+    event.preventDefault();
+    const fd = new FormData(kosNameForm);
+    const wrapped = await guardWrite(() => saveKosName(fd.get('kosName')));
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    if (!wrapped.value.ok) {
+      // Keep the typed value on screen so the user can fix it.
+      showToast(wrapped.value.error, 4000);
+      return;
+    }
+    await render();
+    showToast(wrapped.value.message);
+    return;
+  }
+  const roomCountForm = event.target.closest('#room-count-form');
+  if (roomCountForm) {
+    event.preventDefault();
+    const fd = new FormData(roomCountForm);
+    const wrapped = await guardWrite(() => saveRoomCount(fd.get('roomCount')));
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    if (!wrapped.value.ok) {
+      // Keep the typed value on screen so the user can fix it.
+      showToast(wrapped.value.error, 4000);
+      return;
+    }
+    await render();
+    showToast(wrapped.value.message);
+    return;
+  }
   const form = event.target.closest('#edit-form');
   if (!form) return;
   event.preventDefault();
@@ -768,6 +815,32 @@ function bindEvents() {
         showToast(err.message || 'Gagal memproses foto');
       }
       proofInput.value = '';
+      return;
+    }
+    const logoInput = e.target.closest('[data-action="logo-file"]');
+    if (logoInput) {
+      const file = logoInput.files?.[0];
+      // Clear the picker first so choosing the same file again still fires `change`.
+      logoInput.value = '';
+      if (!file) return;
+      let dataUrl;
+      try {
+        dataUrl = await prepareLogoImage(file);
+      } catch (err) {
+        showToast(err?.message || 'Gagal memproses logo', 4000);
+        return;
+      }
+      const wrapped = await guardWrite(() => saveKosLogo(dataUrl));
+      if (!wrapped.ok) {
+        showToast(wrapped.message, 4000);
+        return;
+      }
+      if (!wrapped.value.ok) {
+        showToast(wrapped.value.error || 'Gagal menyimpan logo', 4000);
+        return;
+      }
+      await render();
+      showToast(wrapped.value.message);
       return;
     }
     const input = e.target.closest('[data-action="import-file"]');

@@ -25,6 +25,7 @@ import {
   paymentLabel,
 } from './utils.js';
 import { shellHeader } from './shell.js';
+import { readGeneralSettings } from './general-settings.js';
 import { PAYMENT_METHODS } from './actions.js';
 import {
   ADVANCE_MAX_MONTHS,
@@ -217,8 +218,8 @@ export async function renderDashboard(appEl, state) {
   const now = new Date();
   const period = periodKey(now.getFullYear(), now.getMonth());
   const { year, monthIndex } = parsePeriod(period);
-  const subtitle = `10 Kamar • ${monthLabel(year, monthIndex)}`;
-  const rooms = await getAllRooms();
+  const [rooms, settings] = await Promise.all([getAllRooms(), readGeneralSettings()]);
+  const subtitle = `${rooms.length} Kamar • ${monthLabel(year, monthIndex)}`;
   const bills = await getBillsForPeriod(period);
   // Masuk/Keluar for the current month: income is the same paid-bills rule as `collected`.
   const month = buildMonthSummary({
@@ -317,7 +318,7 @@ export async function renderDashboard(appEl, state) {
     : '';
   appEl.innerHTML = `
     <div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
-      ${shellHeader({ tab: 'kamar', subtitle })}
+      ${shellHeader({ tab: 'kamar', subtitle, kosName: settings.kosName, logo: settings.kosLogo })}
       <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
         ${reminderSection}
         <article class="flex flex-col gap-md p-lg rounded bg-surface-container border border-outline-variant">
@@ -349,8 +350,13 @@ export async function renderHistory(appEl, state) {
   if (!state.historyPeriod) state.historyPeriod = periodKey(now.getFullYear(), now.getMonth());
   const period = state.historyPeriod;
   const { year, monthIndex } = parsePeriod(period);
-  const bills = (await getBillsForPeriod(period)).filter((b) => b.status === 'paid');
-  const roomMap = Object.fromEntries((await getAllRooms()).map((r) => [r.code, r]));
+  const [periodBills, rooms, settings] = await Promise.all([
+    getBillsForPeriod(period),
+    getAllRooms(),
+    readGeneralSettings(),
+  ]);
+  const bills = periodBills.filter((b) => b.status === 'paid');
+  const roomMap = Object.fromEntries(rooms.map((r) => [r.code, r]));
   const sorted = bills.sort((a, b) => new Date(b.paidAt || b.dueDate) - new Date(a.paidAt || a.dueDate));
   const total = sorted.reduce((s, b) => s + b.amount, 0);
   // quick-jump chips: 6 months ending at the selected month
@@ -379,7 +385,7 @@ export async function renderHistory(appEl, state) {
         <div class="text-right"><span class="font-mono text-mono-md tabular-nums">${formatRupiah(bill.amount)}</span><div>${proof}</div></div></article>`;
     })
     .join('');
-  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">${shellHeader({ tab: 'riwayat', subtitle: `10 Kamar • ${monthLabel(year, monthIndex)}` })}
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">${shellHeader({ tab: 'riwayat', subtitle: `${settings.roomCount} Kamar • ${monthLabel(year, monthIndex)}`, kosName: settings.kosName, logo: settings.kosLogo })}
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
       <section class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
         <button type="button" data-action="history-prev" aria-label="Bulan sebelumnya" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
@@ -602,7 +608,7 @@ export async function renderEdit(appEl, code) {
 }
 
 export async function renderKelola(appEl, shellStatus = null, storage = null) {
-  const rooms = await getAllRooms();
+  const [rooms, settings] = await Promise.all([getAllRooms(), readGeneralSettings()]);
   const lastExport = await getMeta('lastExportAt');
   const backup = backupStatus(lastExport?.value ?? null, new Date());
   const usageLabel = storageUsageLabel(storage);
@@ -610,9 +616,42 @@ export async function renderKelola(appEl, shellStatus = null, storage = null) {
   const storageNote = usageLabel
     ? `Terpakai: ${escapeHtml(usageLabel)}`
     : 'Perkiraan pemakaian tidak tersedia di browser ini';
+  // Logo slots are fixed boxes: 48×48 preview with object-cover, never the natural image size.
+  const logoPreview = settings.kosLogo
+    ? `<div class="w-12 h-12 rounded overflow-hidden border border-outline-variant shrink-0"><img src="${escapeHtml(settings.kosLogo)}" alt="Logo kos" class="w-12 h-12 object-cover" /></div>`
+    : '<div class="w-12 h-12 rounded overflow-hidden border border-outline-variant shrink-0 bg-surface-container-high flex items-center justify-center"><span class="material-symbols-outlined text-on-surface-variant" aria-hidden="true">image</span></div>';
+  const clearLogoBtn = settings.kosLogo
+    ? '<button type="button" data-action="clear-logo" class="w-full py-md rounded border border-outline-variant text-warning font-label text-label-lg">Hapus logo</button>'
+    : '';
   appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
     <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top"><button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><h1 class="font-headline text-headline-md">Pengaturan</h1></header>
     <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md" aria-labelledby="general-settings-heading">
+        <h2 id="general-settings-heading" class="font-title text-title-md text-on-surface">Pengaturan umum</h2>
+        <form id="kos-name-form" class="flex flex-col gap-sm" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Nama kos</span>
+            <input name="kosName" maxlength="40" value="${escapeHtml(settings.kosName)}" placeholder="Kosku" class="${inputCls}" /></label>
+          <p class="font-body text-body-sm text-on-surface-variant">Maksimal 40 karakter. Kosongkan untuk tampil sebagai "Kosku".</p>
+          <button type="submit" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan nama kos</button>
+        </form>
+        <form id="room-count-form" class="flex flex-col gap-sm" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Jumlah kamar</span>
+            <input name="roomCount" type="number" min="1" max="99" step="1" value="${settings.roomCount}" class="${inputCls} font-mono tabular-nums" /></label>
+          <p class="font-body text-body-sm text-on-surface-variant">1–99 kamar. Menambah membuat kamar kosong K{nn}; mengurangi hanya menghapus kamar kosong tanpa riwayat tagihan.</p>
+          <button type="submit" class="w-full py-md rounded bg-primary text-on-primary font-label text-label-lg">Simpan jumlah kamar</button>
+        </form>
+        <div class="flex flex-col gap-sm">
+          <p class="font-label text-label-sm text-on-surface-variant">Logo kos</p>
+          <div class="flex items-start gap-md">
+            ${logoPreview}
+            <div class="flex flex-col gap-sm flex-1 min-w-0">
+              <label class="w-full py-md rounded border border-outline-variant bg-surface-container-high text-center font-label text-label-lg cursor-pointer">Pilih logo<input type="file" accept="image/*" data-action="logo-file" class="hidden" /></label>
+              <p class="font-body text-body-sm text-on-surface-variant">Gambar JPG/PNG maksimal 5 MB — otomatis diperkecil ke 512×512.</p>
+            </div>
+          </div>
+          ${clearLogoBtn}
+        </div>
+      </section>
       <section class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-sm">
         <p class="font-body text-body-sm text-on-surface-variant">Backup JSON ke Files/iCloud. Saat tandai lunas, foto bukti tersimpan di HP (IndexedDB).</p>
         <p class="font-body text-body-sm ${backup.stale ? 'text-warning' : 'text-on-surface-variant'}">${escapeHtml(backupStatusLine(backup))}</p>
