@@ -75,6 +75,11 @@ function tagihanRowHtml(row) {
       `<button type="button" data-action="undo-paid-bill" data-id="${row.id}" aria-label="Batalkan status lunas ${escapeHtml(row.label)}" class="${rowActionCls} border border-outline-variant text-on-surface-variant hover:bg-surface-container-high">Batalkan lunas</button>`,
     );
   }
+  if (row.canDelete) {
+    actions.push(
+      `<button type="button" data-action="delete-bill" data-id="${row.id}" aria-label="Hapus tagihan ${escapeHtml(row.label)}" class="${rowActionCls} border border-outline-variant text-error hover:bg-surface-container-high">Hapus</button>`,
+    );
+  }
   return `<article class="flex flex-col gap-sm p-md rounded bg-surface-container-low border border-outline-variant" data-bill-id="${row.id}">
       <div class="flex items-start justify-between gap-sm">
         <div class="min-w-0">
