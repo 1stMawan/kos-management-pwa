@@ -2,9 +2,11 @@ import {
   getAllRooms,
   getRoom,
   getBillsForPeriod,
+  getAllBills,
   getBillsForRoom,
   getMeta,
 } from './db.js';
+import { buildArrears, arrearsLine } from './arrears.js';
 import {
   formatRupiah,
   monthLabel,
@@ -174,6 +176,34 @@ function paidCard(entry, bill) {
     </button>`;
 }
 
+/** One row of the dashboard "Tunggakan" section: opens the room detail. Text only. */
+function arrearsRowHtml(room) {
+  const { year, monthIndex } = parsePeriod(room.oldestPeriod);
+  const periodBit = room.count === 1 ? monthLabel(year, monthIndex) : `${room.count} bulan`;
+  return `<button type="button" data-action="open-detail" data-code="${escapeHtml(room.code)}" class="w-full min-h-[44px] flex items-center justify-between gap-sm px-md py-sm rounded bg-surface-container-high border border-outline-variant text-left transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+      <span class="font-mono text-mono-md text-primary shrink-0">${escapeHtml(room.code)}</span>
+      <span class="flex-1 min-w-0 flex flex-col">
+        <span class="font-body text-body-sm text-on-surface truncate">${escapeHtml(room.tenantName)}</span>
+        <span class="font-body text-body-sm text-on-surface-variant">${escapeHtml(periodBit)}</span>
+      </span>
+      <span class="font-mono text-mono-sm text-on-surface tabular-nums shrink-0">${formatRupiah(room.total)}</span>
+    </button>`;
+}
+
+/** "Tunggakan" section for past-period unpaid bills, or '' when nothing is owed. */
+function arrearsSectionHtml(arrears) {
+  if (!arrears.ok || arrears.rooms.length === 0) return '';
+  const line = arrearsLine(arrears) || '';
+  const rows = arrears.rooms.map(arrearsRowHtml).join('');
+  return `<section aria-labelledby="arrears-heading" class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md">
+        <div class="flex flex-col gap-xs">
+          <h2 id="arrears-heading" class="font-title text-title-md text-on-surface">Tunggakan</h2>
+          <p class="font-body text-body-sm text-on-surface-variant tabular-nums">${escapeHtml(line)}</p>
+        </div>
+        <div class="flex flex-col gap-xs">${rows}</div>
+      </section>`;
+}
+
 export async function renderDashboard(appEl, state) {
   const now = new Date();
   const period = periodKey(now.getFullYear(), now.getMonth());
@@ -181,6 +211,9 @@ export async function renderDashboard(appEl, state) {
   const subtitle = `10 Kamar • ${monthLabel(year, monthIndex)}`;
   const rooms = await getAllRooms();
   const bills = await getBillsForPeriod(period);
+  const allBills = await getAllBills();
+  const arrears = buildArrears({ rooms, bills: allBills, currentPeriod: period, today: now });
+  const arrearsSection = arrearsSectionHtml(arrears);
   const billMap = Object.fromEntries(bills.map((b) => [b.roomCode, b]));
   const entries = rooms.map((room) => {
     if (isRoomVacant(room)) {
@@ -276,7 +309,7 @@ export async function renderDashboard(appEl, state) {
           <header class="flex items-center justify-between"><h2 class="font-label text-label-sm text-on-surface-variant">Pemasukan ${monthLabel(year, monthIndex).split(' ')[0]}</h2><span class="font-mono text-mono-sm text-primary tabular-nums">${paidCount}/${occupiedCount || 0} Lunas</span></header>
           <p class="font-display text-display-lg-mobile text-on-surface tabular-nums">${formatRupiah(collected)}</p>
           <p class="font-body text-body-sm text-on-surface-variant">${remainingText}</p>
-        </article>${backupNudge}
+        </article>${backupNudge}${arrearsSection}
         <section class="flex gap-sm overflow-x-auto">${filterBtn('all', `Semua (${rooms.length})`)}${filterBtn('unpaid', `Belum Bayar (${unpaidCount})`)}${filterBtn('paid', `Lunas (${paidCount})`)}${filterBtn('vacant', `Kosong (${vacantCount})`)}</section>
         <section class="flex flex-col gap-md">${cards}</section>
       </main>
