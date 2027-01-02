@@ -1,6 +1,6 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v29: tunggakan ledger (js/arrears.js) on top of v28 master.
-const CACHE = 'kosku-cache-v29';
+// v30: pengeluaran (js/expenses.js) on top of v29.
+const CACHE = 'kosku-cache-v30';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
 const STATUS_KEY = './sw-status.json';
@@ -22,6 +22,7 @@ const PRECACHE = [
   './js/billing-view.js',
   './js/import-flow.js',
   './js/export-flow.js',
+  './js/expenses.js',
   './js/db.js',
   './js/utils.js',
   './js/seed.js',
