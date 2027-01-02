@@ -140,25 +140,27 @@ test('mark-paid overlay prefills Tanggal bayar from sheet.paidAt and stays empty
   assert.equal(inputValue(paidAtInputHtml(el.innerHTML)), '');
 });
 
-test('attach-proof overlay renders Tanggal bayar prefilled from openAttachProofSheet', async () => {
+test('attach-proof overlay renders Tanggal bayar as the local date prefilled from openAttachProofSheet', async () => {
   await completeMarkPaid('K01', { method: 'Transfer BCA', paidAt: PAID_YMD }, { markPaid: null });
   const id = billId('K01', CURRENT);
 
   const sheet = await openAttachProofSheet(id);
-  assert.equal(sheet.paidAt, PAID_ISO);
+  assert.equal(sheet.paidAt, PAID_ISO, 'the sheet state stays the stored timestamp');
 
   const el = overlayEl();
   renderOverlay(el, { attachProof: sheet });
   const input = paidAtInputHtml(el.innerHTML);
   assert.match(input, /\btype="date"/);
-  assert.equal(inputValue(input), sheet.paidAt);
+  // A browser discards a non-YYYY-MM-DD date value, so the view renders the local day.
+  assert.equal(inputValue(input), PAID_YMD);
+  assert.notEqual(inputValue(input), sheet.paidAt);
   assert.ok(
     el.innerHTML.indexOf('name="paidAt"') < el.innerHTML.indexOf('name="paymentMethod"'),
     'Tanggal bayar must come before the payment method select',
   );
   const label = paidAtLabelHtml(el.innerHTML);
   assert.match(label, />Tanggal bayar</);
-  assert.match(label, />Kosongkan untuk tanggal hari ini</);
+  assert.match(label, />Kosongkan untuk mempertahankan tanggal tercatat</);
 
   // A legacy paid bill without a stored date renders an empty field.
   await putBill({ ...(await getBill(id)), paidAt: null });
@@ -167,6 +169,16 @@ test('attach-proof overlay renders Tanggal bayar prefilled from openAttachProofS
   const legacyEl = overlayEl();
   renderOverlay(legacyEl, { attachProof: legacy });
   assert.equal(inputValue(paidAtInputHtml(legacyEl.innerHTML)), '');
+});
+
+test('Tanggal bayar input renders local YYYY-MM-DD for an ISO timestamp and blanks unusable values', () => {
+  const isoEl = overlayEl();
+  renderOverlay(isoEl, { markPaid: markPaidSheet({ paidAt: PAID_ISO }) });
+  assert.equal(inputValue(paidAtInputHtml(isoEl.innerHTML)), PAID_YMD);
+
+  const badEl = overlayEl();
+  renderOverlay(badEl, { markPaid: markPaidSheet({ paidAt: 'bukan-tanggal' }) });
+  assert.equal(inputValue(paidAtInputHtml(badEl.innerHTML)), '');
 });
 
 test('late payment from the mark-paid sheet stores the given date and detail/history show October', async () => {
