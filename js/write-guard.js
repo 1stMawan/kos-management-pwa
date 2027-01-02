@@ -24,8 +24,15 @@ export function isQuotaError(err) {
   return /quota/i.test(String(err.message || ''));
 }
 
-/** Indonesian toast text for a failed write. */
+/**
+ * Indonesian toast text for a failed write.
+ * An action that validates its input throws an Error carrying `userMessage`; that exact
+ * message is shown to the user verbatim, ahead of the quota/generic mapping.
+ */
 export function writeErrorMessage(err) {
+  if (err && typeof err.userMessage === 'string' && err.userMessage.trim()) {
+    return err.userMessage;
+  }
   return isQuotaError(err) ? QUOTA_MESSAGE : GENERIC_WRITE_MESSAGE;
 }
 

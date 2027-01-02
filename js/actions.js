@@ -8,10 +8,16 @@ import {
   shortDate,
   waPhoneLink,
   paymentLabel,
+  parsePaidAtInput,
 } from './utils.js';
 import { isRoomVacant, roomDisplayName } from './room-model.js';
 import { applyAdvancePayment } from './advance.js';
 import { applyBackfill } from './backfill.js';
+
+/** Validation failure thrown for guardWrite(); its `userMessage` is the toast text. */
+function userMessageError(error) {
+  return Object.assign(new Error(error), { userMessage: error });
+}
 
 export const PAYMENT_METHODS = [
   'Transfer BCA',
@@ -96,9 +102,11 @@ export async function completeMarkPaidBill(billIdStr, payload = {}, state) {
   if (bill.status === 'paid') {
     return { ok: false, bill, message: null, error: 'Tagihan sudah lunas' };
   }
-  const now = new Date();
+  // An optional payment date is honoured; an invalid one refuses the whole write.
+  const paidAt = parsePaidAtInput(payload?.paidAt);
+  if (!paidAt.ok) return { ok: false, bill, message: null, error: paidAt.error };
   bill.status = 'paid';
-  bill.paidAt = now.toISOString();
+  bill.paidAt = paidAt.value ?? new Date().toISOString();
   bill.paymentMethod = payload.method || 'Transfer';
   bill.paymentRef = payload.paymentRef?.trim() || null;
   bill.paymentNote = paymentLabel({
@@ -116,8 +124,14 @@ export async function completeMarkPaidBill(billIdStr, payload = {}, state) {
   return { ok: true, bill, message, error: null };
 }
 
-/** Mark the room's current-period bill paid; returns the toast message or undefined. */
+/**
+ * Mark the room's current-period bill paid; returns the toast message or undefined.
+ * A `payload.paidAt` is validated before the bill is created so an invalid date never
+ * leaves a new bill row behind; the thrown error's `userMessage` becomes the toast.
+ */
 export async function completeMarkPaid(code, payload, state) {
+  const paidAt = parsePaidAtInput(payload?.paidAt);
+  if (!paidAt.ok) throw userMessageError(paidAt.error);
   const ctx = await getOrCreateCurrentBill(code);
   if (!ctx) return undefined;
   const result = await completeMarkPaidBill(ctx.bill.id, payload, state);
@@ -134,6 +148,7 @@ export async function openAttachProofSheet(billIdStr) {
     code: bill.roomCode,
     tenantName: bill.tenantName || roomDisplayName(room),
     amount: bill.amount,
+    paidAt: bill.paidAt || '',
     method: bill.paymentMethod || 'Transfer BCA',
     paymentRef: bill.paymentRef || '',
     preview: bill.proofImage || bill.proofThumb || null,
@@ -143,6 +158,8 @@ export async function openAttachProofSheet(billIdStr) {
 }
 
 export async function saveAttachedProof(payload, state) {
+  const paidAt = parsePaidAtInput(payload?.paidAt);
+  if (!paidAt.ok) throw userMessageError(paidAt.error);
   const bill = await getBill(payload.billId);
   if (!bill) return;
   bill.paymentMethod = payload.method || bill.paymentMethod;
@@ -151,6 +168,8 @@ export async function saveAttachedProof(payload, state) {
     paymentMethod: bill.paymentMethod,
     paymentRef: bill.paymentRef,
   });
+  // Absent/empty paidAt leaves the recorded payment date untouched.
+  if (paidAt.value) bill.paidAt = paidAt.value;
   if (payload.proofThumb) bill.proofThumb = payload.proofThumb;
   if (payload.proofImage) bill.proofImage = payload.proofImage;
   await putBill(bill);
