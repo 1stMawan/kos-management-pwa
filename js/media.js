@@ -6,7 +6,7 @@
 export const LOGO_MAX_DIMENSION = 512;
 export const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 
-/** Source types whose transparency must survive the logo resize (PNG output). */
+/** Source types whose transparency must survive the logo downscale (PNG output). */
 const LOGO_TRANSPARENT_TYPES = new Set(['image/png', 'image/webp', 'image/gif']);
 
 function loadImageFromFile(file) {
