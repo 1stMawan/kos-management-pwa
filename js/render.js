@@ -4,15 +4,18 @@ import {
   getBillsForPeriod,
   getAllBills,
   getBillsForRoom,
+  getExpensesForPeriod,
   getMeta,
 } from './db.js';
 import { buildArrears, arrearsLine } from './arrears.js';
+import { buildMonthSummary } from './expenses.js';
 import {
   formatRupiah,
   monthLabel,
   shortDate,
   parsePeriod,
   periodKey,
+  pad2,
   paymentStatus,
   formatPhoneDisplay,
   escapeHtml,
@@ -217,6 +220,12 @@ export async function renderDashboard(appEl, state) {
   const subtitle = `10 Kamar • ${monthLabel(year, monthIndex)}`;
   const rooms = await getAllRooms();
   const bills = await getBillsForPeriod(period);
+  // Masuk/Keluar for the current month: income is the same paid-bills rule as `collected`.
+  const month = buildMonthSummary({
+    bills,
+    expenses: await getExpensesForPeriod(period),
+    period,
+  });
   const allBills = await getAllBills();
   const arrears = buildArrears({ rooms, bills: allBills, currentPeriod: period, today: now });
   const arrearsSection = arrearsSectionHtml(arrears);
@@ -315,6 +324,17 @@ export async function renderDashboard(appEl, state) {
           <header class="flex items-center justify-between"><h2 class="font-label text-label-sm text-on-surface-variant">Pemasukan ${monthLabel(year, monthIndex).split(' ')[0]}</h2><span class="font-mono text-mono-sm text-primary tabular-nums">${paidCount}/${occupiedCount || 0} Lunas</span></header>
           <p class="font-display text-display-lg-mobile text-on-surface tabular-nums">${formatRupiah(collected)}</p>
           <p class="font-body text-body-sm text-on-surface-variant">${remainingText}</p>
+          <div class="grid grid-cols-2 gap-md">
+            <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs">
+              <p class="font-label text-label-sm text-on-surface-variant">Masuk</p>
+              <p class="font-mono text-mono-md text-on-surface tabular-nums">${formatRupiah(month.income)}</p>
+            </div>
+            <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs">
+              <p class="font-label text-label-sm text-on-surface-variant">Keluar</p>
+              <p class="font-mono text-mono-md text-on-surface tabular-nums">${formatRupiah(month.expense)}</p>
+            </div>
+          </div>
+          <button type="button" data-action="open-expenses" class="w-full min-h-[44px] inline-flex items-center justify-center px-md py-sm rounded border border-outline-variant bg-surface-container-high text-primary font-label text-label-sm transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">Lihat pengeluaran</button>
         </article>${backupNudge}${arrearsSection}
         <section class="flex gap-sm overflow-x-auto">${filterBtn('all', `Semua (${rooms.length})`)}${filterBtn('unpaid', `Belum Bayar (${unpaidCount})`)}${filterBtn('paid', `Lunas (${paidCount})`)}${filterBtn('vacant', `Kosong (${vacantCount})`)}</section>
         <section class="flex flex-col gap-md">${cards}</section>
@@ -383,6 +403,86 @@ export async function renderHistory(appEl, state) {
           .join('')}
       </section>
       <section class="flex flex-col gap-md">${list || '<p class="text-on-surface-variant font-body text-body-md">Belum ada pembayaran bulan ini.</p>'}</section>
+    </main></div>`;
+}
+
+/** Local calendar date as `YYYY-MM-DD` (the value a `<input type="date">` expects). */
+export function todayLocalDate(now = new Date()) {
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+/** Expense date as the short `d MMM` label used elsewhere (local calendar day). */
+function expenseDateLabel(expense) {
+  const d = new Date(expense.date);
+  if (Number.isNaN(d.getTime())) return '';
+  return shortDate(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** One row of the Pengeluaran list: note (or placeholder), date, amount and Hapus. */
+function expenseRowHtml(expense) {
+  const amountLabel = formatRupiah(expense.amount);
+  return `<article class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant" data-expense-id="${escapeHtml(expense.id)}">
+      <div class="min-w-0 flex flex-col gap-xs">
+        <p class="font-body text-body-md text-on-surface break-words">${escapeHtml(expense.note || 'Tanpa catatan')}</p>
+        <p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(expenseDateLabel(expense))}</p>
+      </div>
+      <div class="flex flex-col items-end gap-xs shrink-0">
+        <span class="font-mono text-mono-md text-on-surface tabular-nums">${amountLabel}</span>
+        <button type="button" data-action="delete-expense" data-id="${escapeHtml(expense.id)}" aria-label="Hapus pengeluaran ${escapeHtml(expense.note || amountLabel)}" class="${rowActionCls} border border-outline-variant text-error hover:bg-surface-container-high">Hapus</button>
+      </div>
+    </article>`;
+}
+
+/**
+ * Pengeluaran screen: month navigation, the Masuk/Keluar figures for that month,
+ * the month's expense list (newest date first) and the add/delete actions.
+ */
+export async function renderExpenses(appEl, state) {
+  const now = new Date();
+  if (!state.expensePeriod) state.expensePeriod = periodKey(now.getFullYear(), now.getMonth());
+  const period = state.expensePeriod;
+  const { year, monthIndex } = parsePeriod(period);
+  const bills = await getBillsForPeriod(period);
+  const expenses = await getExpensesForPeriod(period);
+  const month = buildMonthSummary({ bills, expenses, period });
+  const sorted = [...expenses].sort((a, b) => {
+    const ta = Date.parse(a.date);
+    const tb = Date.parse(b.date);
+    const da = Number.isNaN(ta) ? 0 : ta;
+    const db = Number.isNaN(tb) ? 0 : tb;
+    if (da !== db) return db - da; // newest date first
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  const list = sorted.map(expenseRowHtml).join('');
+  appEl.innerHTML = `<div class="min-h-screen w-full max-w-md md:max-w-2xl lg:max-w-3xl mx-auto flex flex-col bg-surface pb-2xl">
+    <header class="sticky top-0 z-20 bg-surface border-b border-outline-variant px-page-margin py-md flex items-center gap-md safe-top">
+      <button type="button" data-action="go-kamar" aria-label="Kembali" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
+      <div><h1 class="font-headline text-headline-md text-on-surface">Pengeluaran</h1><p class="font-body text-body-sm text-on-surface-variant">${escapeHtml(monthLabel(year, monthIndex))}</p></div>
+    </header>
+    <main class="flex-1 px-page-margin pt-lg flex flex-col gap-lg">
+      <section class="flex items-center justify-between gap-md p-md rounded bg-surface-container border border-outline-variant">
+        <button type="button" data-action="expense-month-prev" aria-label="Bulan sebelumnya" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>
+        </button>
+        <p class="font-body text-body-sm text-on-surface-variant text-center tabular-nums">${month.expenseCount} pengeluaran</p>
+        <button type="button" data-action="expense-month-next" aria-label="Bulan berikutnya" class="w-11 h-11 rounded bg-surface-container-high border border-outline-variant inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-surface-container-highest">
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        </button>
+      </section>
+      <article class="p-lg rounded bg-surface-container border border-outline-variant flex flex-col gap-md">
+        <div class="grid grid-cols-2 gap-md">
+          <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs">
+            <p class="font-label text-label-sm text-on-surface-variant">Masuk</p>
+            <p class="font-mono text-mono-md text-on-surface tabular-nums">${escapeHtml(month.incomeLabel)}</p>
+          </div>
+          <div class="p-md rounded bg-surface-container-low border border-outline-variant flex flex-col gap-xs">
+            <p class="font-label text-label-sm text-on-surface-variant">Keluar</p>
+            <p class="font-mono text-mono-md text-on-surface tabular-nums">${escapeHtml(month.expenseLabel)}</p>
+          </div>
+        </div>
+        <button type="button" data-action="open-expense-form" class="w-full min-h-[44px] inline-flex items-center justify-center px-md py-sm rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-container">Tambah pengeluaran</button>
+      </article>
+      <section class="flex flex-col gap-md">${list || '<p class="font-body text-body-md text-on-surface-variant">Belum ada pengeluaran bulan ini</p>'}</section>
     </main></div>`;
 }
 
@@ -767,6 +867,27 @@ export function renderOverlay(overlayEl, state) {
         <p class="font-mono text-mono-sm text-on-surface-variant">${escapeHtml(p.paymentLine || '')}</p>
         ${img ? `<img src="${img}" class="mt-sm rounded-sm max-h-64 w-full object-contain bg-surface" alt="Bukti transfer" />` : ''}
       </div></div></div>`;
+  }
+  if (state.expenseForm) {
+    const f = state.expenseForm;
+    const dateValue = f.date || todayLocalDate();
+    const errorHtml = f.error
+      ? `<p class="font-body text-body-sm text-error" role="alert">${escapeHtml(f.error)}</p>`
+      : '';
+    html += `<div class="fixed inset-0 z-30 flex items-end justify-center bg-scrim/70 p-page-margin safe-bottom" data-backdrop="1" data-action="close-expense-form">
+      <div class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl bg-surface-container-high border border-outline-variant p-lg flex flex-col gap-md" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="expense-form-title">
+        <div class="flex justify-between items-center"><h2 id="expense-form-title" class="font-headline text-headline-md">Catat pengeluaran</h2><button type="button" data-action="close-expense-form" aria-label="Tutup" class="${closeBtnCls}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+        <form id="expense-form" class="flex flex-col gap-md" onsubmit="return false">
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Jumlah (Rp)</span>
+            <input name="amount" type="number" min="0" step="1000" inputmode="decimal" value="${escapeHtml(f.amount ?? '')}" class="${inputCls} font-mono tabular-nums" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Tanggal</span>
+            <input name="date" type="date" value="${escapeHtml(dateValue)}" class="${inputCls} font-mono" /></label>
+          <label class="flex flex-col gap-xs"><span class="font-label text-label-sm text-on-surface-variant">Catatan (opsional)</span>
+            <input name="note" type="text" value="${escapeHtml(f.note ?? '')}" class="${inputCls}" /></label>
+          ${errorHtml}
+          <button type="button" data-action="confirm-expense" class="w-full min-h-[44px] py-md rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-container">Simpan pengeluaran</button>
+        </form>
+      </div></div>`;
   }
   overlayEl.innerHTML = html;
 }

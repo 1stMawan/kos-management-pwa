@@ -34,6 +34,8 @@ import {
   buildWaReminder,
   openAttachProofSheet,
   saveAttachedProof,
+  addExpense,
+  deleteExpense as deleteExpenseAction,
 } from './actions.js';
 import {
   backfillDefaults,
@@ -70,10 +72,12 @@ import { readStorageInfo, requestPersistentStorage } from './storage-info.js';
 import {
   renderDashboard,
   renderHistory,
+  renderExpenses,
   renderDetail,
   renderEdit,
   renderKelola,
   renderOverlay,
+  todayLocalDate,
 } from './render.js';
 import { renderSetup } from './render-setup.js';
 import { readShellStatus, shellStatusLabel } from './sw-status.js';
@@ -84,6 +88,8 @@ const overlayEl = document.getElementById('overlay');
 const state = {
   filter: 'all',
   historyPeriod: null,
+  expensePeriod: null,
+  expenseForm: null,
   wa: null,
   markPaid: null,
   advance: null,
@@ -100,6 +106,7 @@ function parseRoute() {
   if (parts[0] === 'setup') return { name: 'setup' };
   if (parts[0] === 'riwayat') return { name: 'riwayat' };
   if (parts[0] === 'kelola') return { name: 'kelola' };
+  if (parts[0] === 'pengeluaran') return { name: 'pengeluaran' };
   if (parts[0] === 'kamar' && parts[2] === 'edit') return { name: 'edit', code: parts[1] };
   if (parts[0] === 'kamar' && parts[1]) return { name: 'detail', code: parts[1] };
   return { name: 'dashboard' };
@@ -176,6 +183,7 @@ async function render() {
   if (route.name === 'setup') await renderSetup(appEl);
   else if (route.name === 'dashboard') await renderDashboard(appEl, state);
   else if (route.name === 'riwayat') await renderHistory(appEl, state);
+  else if (route.name === 'pengeluaran') await renderExpenses(appEl, state);
   else if (route.name === 'detail') {
     const ok = await renderDetail(appEl, route.code);
     if (!ok) navigate('#/');
@@ -219,6 +227,16 @@ async function handleClick(event) {
     renderOverlay(overlayEl, state);
     return;
   }
+  if (action === 'expense-month-prev' || action === 'expense-month-next') {
+    const base =
+      state.expensePeriod || periodKey(new Date().getFullYear(), new Date().getMonth());
+    const { year, monthIndex } = parsePeriod(base);
+    const delta = action === 'expense-month-prev' ? -1 : 1;
+    const d = new Date(year, monthIndex + delta, 1);
+    state.expensePeriod = periodKey(d.getFullYear(), d.getMonth());
+    await render();
+    return;
+  }
   if (action === 'complete-setup') {
     await completeSetupWizard();
     showToast('Setup selesai — silakan isi data kamar');
@@ -243,6 +261,7 @@ async function handleClick(event) {
   if (action === 'go-kamar') return navigate('#/');
   if (action === 'go-riwayat') return navigate('#/riwayat');
   if (action === 'open-kelola') return navigate('#/kelola');
+  if (action === 'open-expenses') return navigate('#/pengeluaran');
   if (action === 'open-detail' && code) return navigate(`#/kamar/${code}`);
   if (action === 'open-edit' && code) return navigate(`#/kamar/${code}/edit`);
   if (action === 'mark-paid' && code) {
@@ -283,6 +302,59 @@ async function handleClick(event) {
     await render();
     showToast(
       result.ok ? result.message : result.error || 'Gagal menghapus tagihan',
+      result.ok ? 2500 : 4000,
+    );
+    return;
+  }
+  if (action === 'open-expense-form') {
+    state.expenseForm = { amount: '', date: todayLocalDate(), note: '', error: null };
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'close-expense-form') {
+    state.expenseForm = null;
+    renderOverlay(overlayEl, state);
+    return;
+  }
+  if (action === 'confirm-expense') {
+    const form = overlayEl.querySelector('#expense-form');
+    const amount = form?.querySelector('[name=amount]')?.value ?? '';
+    const date = form?.querySelector('[name=date]')?.value ?? '';
+    const note = form?.querySelector('[name=note]')?.value ?? '';
+    const wrapped = await guardWrite(() => addExpense({ amount, date, note }));
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    if (!wrapped.value.ok) {
+      // Keep the sheet open with the typed values and show the validation error.
+      state.expenseForm = {
+        ...(state.expenseForm || {}),
+        amount,
+        date,
+        note,
+        error: wrapped.value.error,
+      };
+      renderOverlay(overlayEl, state);
+      return;
+    }
+    state.expenseForm = null;
+    renderOverlay(overlayEl, state);
+    showToast(wrapped.value.message);
+    await render();
+    return;
+  }
+  if (action === 'delete-expense' && el.dataset.id) {
+    if (!window.confirm('Hapus pengeluaran ini?')) return;
+    const wrapped = await guardWrite(() => deleteExpenseAction(el.dataset.id));
+    if (!wrapped.ok) {
+      showToast(wrapped.message, 4000);
+      return;
+    }
+    const result = wrapped.value;
+    await render();
+    showToast(
+      result.ok ? result.message : result.error || 'Gagal menghapus pengeluaran',
       result.ok ? 2500 : 4000,
     );
     return;
