@@ -125,6 +125,70 @@ export function paymentStatus(bill, dueDate, today = new Date()) {
   };
 }
 
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export const INVALID_PAID_AT_ERROR = 'Tanggal pembayaran tidak valid';
+export const FUTURE_PAID_AT_ERROR = 'Tanggal pembayaran tidak boleh di masa depan';
+
+/**
+ * Normalise an optional payment date coming from a form/action payload.
+ * Empty input means "not given" (`value: null`); `YYYY-MM-DD` resolves to local noon of
+ * that day; any other parseable date string or Date keeps its instant; a date after the
+ * end of today's local day is refused.
+ *
+ * @param {unknown} value
+ * @param {Date} [now]
+ * @returns {{ ok: true, value: string | null } | { ok: false, error: string }}
+ */
+export function parsePaidAtInput(value, now = new Date()) {
+  if (value === undefined || value === null) return { ok: true, value: null };
+  let date;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return { ok: true, value: null };
+    const dateOnly = DATE_ONLY_RE.exec(text);
+    if (dateOnly) {
+      const year = Number(dateOnly[1]);
+      const month = Number(dateOnly[2]);
+      const day = Number(dateOnly[3]);
+      const local = new Date(year, month - 1, day, 12, 0, 0);
+      // Calendar check: e.g. 2026-02-30 rolls over to March, so it is not a real date.
+      if (
+        month < 1 ||
+        month > 12 ||
+        local.getFullYear() !== year ||
+        local.getMonth() !== month - 1 ||
+        local.getDate() !== day
+      ) {
+        return { ok: false, error: INVALID_PAID_AT_ERROR };
+      }
+      date = local;
+    } else {
+      const parsed = new Date(text);
+      if (Number.isNaN(parsed.getTime())) return { ok: false, error: INVALID_PAID_AT_ERROR };
+      date = parsed;
+    }
+  } else if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return { ok: false, error: INVALID_PAID_AT_ERROR };
+    date = new Date(value.getTime());
+  } else {
+    return { ok: false, error: INVALID_PAID_AT_ERROR };
+  }
+  const endOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+  if (date.getTime() > endOfToday.getTime()) {
+    return { ok: false, error: FUTURE_PAID_AT_ERROR };
+  }
+  return { ok: true, value: date.toISOString() };
+}
+
 export function formatPhoneDisplay(phone) {
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 10) return phone;
