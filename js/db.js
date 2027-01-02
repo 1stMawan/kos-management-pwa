@@ -121,6 +121,20 @@ export async function getBillsForPeriod(period) {
   return all.filter((b) => b.period === period);
 }
 
+/**
+ * Every stored bill, sorted by period asc then roomCode asc.
+ * Readonly single transaction; never mutates or creates a bill.
+ */
+export async function getAllBills() {
+  const t = await tx(['bills']);
+  const all = await requestToPromise(t.objectStore('bills').getAll());
+  return all.sort(
+    (a, b) =>
+      (a.period < b.period ? -1 : a.period > b.period ? 1 : 0) ||
+      String(a.roomCode).localeCompare(String(b.roomCode)),
+  );
+}
+
 export async function getBillsForRoom(roomCode) {
   const t = await tx(['bills']);
   const idx = t.objectStore('bills').index('by_room');

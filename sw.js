@@ -1,6 +1,6 @@
 // Bump CACHE in any PR that adds/removes a precached file (docs/CONVENTIONS.md).
-// v28: advance payment UI + billing rules UI on top of v27 master.
-const CACHE = 'kosku-cache-v28';
+// v29: tunggakan ledger (js/arrears.js) on top of v28 master.
+const CACHE = 'kosku-cache-v29';
 // Never deleted by activate: holds the outcome of the last precache run so the UI can show it.
 const STATUS_CACHE = 'kosku-sw-status';
 const STATUS_KEY = './sw-status.json';
@@ -13,6 +13,7 @@ const PRECACHE = [
   './manifest.webmanifest',
   './css/app.css',
   './js/app.js',
+  './js/arrears.js',
   './js/advance.js',
   './js/advance-ui.js',
   './js/backup.js',
